@@ -21,6 +21,7 @@ from .coordinator import HidromoticCoordinator
 from .entity_helpers import (
     hidromotic_device_info,
     output_is_available,
+    schedule_is_available,
     update_output_entity_visibility,
 )
 
@@ -89,8 +90,10 @@ async def async_setup_entry(
                 unique_id = (
                     f"{entry.entry_id}_riego_{riego_id}_zone_{zone_index}_duration_set"
                 )
-                available = output_is_available(riego_data) and output_is_available(
-                    zones.get(zone_index)
+                available = (
+                    schedule_is_available(riego_data)
+                    and output_is_available(zones.get(zone_index))
+                    and zones_data[key] > 0
                 )
                 update_output_entity_visibility(hass, "number", unique_id, available)
                 if available and (riego_id, zone_index) not in added_schedule_zones:
@@ -307,8 +310,13 @@ class HidromoticScheduleZoneDurationNumber(
         schedule = self.coordinator.get_riegos().get(self._riego_id)
         zone = self.coordinator.get_zones().get(self._zone_index)
         return (
-            output_is_available(schedule)
+            schedule_is_available(schedule)
             and output_is_available(zone)
+            and bool(
+                isinstance(schedule, Mapping)
+                and schedule.get("zonas", {}).get(f"duracion_{self._zone_index + 1}", 0)
+                > 0
+            )
             and super().available
         )
 

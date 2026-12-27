@@ -467,7 +467,7 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
             "pools": {0: {"estado": 7}},
             "mangueras": {0: {"estado": 7}},
             "ciclon": {0: {"estado": 7}},
-            "riegos": {0: {"estado": 7}},
+            "riegos": {0: {"estado": 7, "zonas": {"duracion_1": 10}}},
         }
         for name, value in collections.items():
             getattr(self.coordinator, f"get_{name}").return_value = value

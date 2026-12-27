@@ -13,6 +13,7 @@ from custom_components.hidromotic import number, sensor, switch
 from custom_components.hidromotic.entity_helpers import (
     enable_diagnostic_entities,
     output_is_available,
+    schedule_is_available,
     update_output_entity_visibility,
 )
 
@@ -41,9 +42,27 @@ class HidromoticEntityVisibilityTests(unittest.IsolatedAsyncioTestCase):
     def test_output_availability_uses_disabled_state(self) -> None:
         self.assertFalse(output_is_available(None))
         self.assertFalse(output_is_available({"estado": 7}))
-        self.assertFalse(output_is_available({"estado": 0, "enabled": 0}))
         self.assertTrue(output_is_available({"estado": 0}))
+        self.assertTrue(output_is_available({"estado": 0, "enabled": 0}))
         self.assertTrue(output_is_available({"estado": 0, "enabled": 1}))
+
+    def test_schedule_availability_uses_configured_zone_durations(self) -> None:
+        self.assertFalse(schedule_is_available(None))
+        self.assertFalse(
+            schedule_is_available(
+                {"estado": 0, "enabled": 0, "zonas": {"duracion_1": 0}}
+            )
+        )
+        self.assertTrue(
+            schedule_is_available(
+                {"estado": 0, "enabled": 0, "zonas": {"duracion_1": 10}}
+            )
+        )
+        self.assertFalse(
+            schedule_is_available(
+                {"estado": 7, "enabled": 1, "zonas": {"duracion_1": 10}}
+            )
+        )
 
     def test_registry_visibility_preserves_user_hidden_setting(self) -> None:
         self.registry.async_get_entity_id.return_value = "switch.chi_zone_1"
@@ -162,7 +181,7 @@ class HidromoticEntityVisibilityTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.get_pools.return_value = {}
         self.coordinator.get_zones.return_value = {
             0: {"estado": 7},
-            1: {"estado": 0},
+            1: {"estado": 7},
         }
         schedules = {
             0: {
@@ -181,7 +200,7 @@ class HidromoticEntityVisibilityTests(unittest.IsolatedAsyncioTestCase):
             await number.async_setup_entry(self.hass, self.entry, add_entities)
             schedule_number.assert_not_called()
 
-            schedules[0]["enabled"] = 1
+            self.coordinator.get_zones.return_value[1]["estado"] = 0
             self.coordinator.async_add_listener.call_args.args[0]()
             schedule_number.assert_called_once()
             self.assertEqual(schedule_number.call_args.args[3], 1)
@@ -213,9 +232,10 @@ class HidromoticEntityVisibilityTests(unittest.IsolatedAsyncioTestCase):
         ):
             await switch.async_setup_entry(self.hass, self.entry, add_switches)
             await sensor.async_setup_entry(self.hass, self.entry, add_sensors)
-            remaining_sensor.assert_not_called()
+            remaining_sensor.assert_called_once()
+            self.assertEqual(add_switches.call_count, 2)
 
-            schedules[0]["enabled"] = 1
+            schedules[0]["zonas"]["duracion_1"] = 0
             switch_listener = self.coordinator.async_add_listener.call_args_list[
                 -2
             ].args[0]
@@ -224,7 +244,7 @@ class HidromoticEntityVisibilityTests(unittest.IsolatedAsyncioTestCase):
             ].args[0]
             switch_listener()
             sensor_listener()
-            remaining_sensor.assert_called_once()
+            self.assertEqual(remaining_sensor.call_count, 1)
 
     async def test_tank_sensors_skip_disabled_tanks_until_enabled(self) -> None:
         tanks = {0: {"estado": 7}, 1: {"estado": 0}}

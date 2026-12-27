@@ -35,6 +35,7 @@ from .coordinator import HidromoticCoordinator
 from .entity_helpers import (
     hidromotic_device_info,
     output_is_available,
+    schedule_is_available,
     update_output_entity_visibility,
 )
 
@@ -121,7 +122,7 @@ async def async_setup_entry(
 
         for riego_id, riego_data in riegos.items():
             unique_id = f"{entry.entry_id}_riego_{riego_id}_remaining"
-            available = output_is_available(riego_data)
+            available = schedule_is_available(riego_data)
             update_output_entity_visibility(hass, "sensor", unique_id, available)
             if not available or riego_id in added_riegos:
                 continue
@@ -676,7 +677,7 @@ class HidromoticScheduleRemainingSensor(
     def available(self) -> bool:
         return (
             self._riego_id in self.coordinator.get_riegos()
-            and output_is_available(self.coordinator.get_riegos().get(self._riego_id))
+            and schedule_is_available(self.coordinator.get_riegos().get(self._riego_id))
             and super().available
         )
 

@@ -46,11 +46,18 @@ def hidromotic_device_info(
 
 
 def output_is_available(output: Mapping[str, Any] | None) -> bool:
-    """Return whether a configured output or schedule is enabled."""
-    return (
-        output is not None
-        and output.get("estado") != STATE_DISABLED
-        and output.get("enabled", True) != 0
+    """Return whether a configured physical output is enabled."""
+    return output is not None and output.get("estado") != STATE_DISABLED
+
+
+def schedule_is_available(schedule: Mapping[str, Any] | None) -> bool:
+    """Return whether a schedule has at least one configured zone."""
+    if schedule is None or schedule.get("estado") == STATE_DISABLED:
+        return False
+    zones = schedule.get("zonas")
+    return isinstance(zones, Mapping) and any(
+        isinstance(duration, int) and not isinstance(duration, bool) and duration > 0
+        for duration in zones.values()
     )
 
 

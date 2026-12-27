@@ -21,6 +21,7 @@ from .coordinator import HidromoticCoordinator
 from .entity_helpers import (
     hidromotic_device_info,
     output_is_available,
+    schedule_is_available,
     update_output_entity_visibility,
 )
 
@@ -108,7 +109,7 @@ async def async_setup_entry(
 
         for riego_id, riego_data in riegos.items():
             unique_id = f"{entry.entry_id}_riego_{riego_id}"
-            available = output_is_available(riego_data)
+            available = schedule_is_available(riego_data)
             update_output_entity_visibility(hass, "switch", unique_id, available)
             if available and riego_id not in added_riegos:
                 added_riegos.add(riego_id)
@@ -169,7 +170,10 @@ class HidromoticBaseSwitch(CoordinatorEntity[HidromoticCoordinator], SwitchEntit
             return False
 
         item = collection.get(self._entity_id)
-        if not output_is_available(item):
+        if self._entity_type == "riego":
+            if not schedule_is_available(item):
+                return False
+        elif not output_is_available(item):
             return False
 
         return super().available
