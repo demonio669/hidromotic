@@ -83,6 +83,7 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(zone.is_on)
         self.assertTrue(zone.available)
+        self.assertEqual(zone.name, "Zone 1")
         self.assertEqual(zone.extra_state_attributes["duration_minutes"], 12)
         self.assertEqual(tank.extra_state_attributes["level"], "full")
         self.assertEqual(tank.extra_state_attributes["mode"], "manual")
@@ -133,6 +134,8 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(zone.available)
         self.assertEqual(pool.native_value, 40.0)
         self.assertEqual(zone.native_value, 50.0)
+        self.assertEqual(pool.name, "Piscina 1 Tiempo de Llenado")
+        self.assertEqual(zone.name, "Zona 1 Duración")
         await pool.async_set_native_value(41.8)
         await zone.async_set_native_value(51.8)
 
@@ -176,6 +179,7 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         entity = select.HidromoticTankModeSelect(self.coordinator, self.entry, 0, tank)
 
         self.assertEqual(entity.options, ["Manual", "Automático"])
+        self.assertEqual(entity.name, "Cisterna Modo")
         self.assertEqual(entity.current_option, "Automático")
         self.assertTrue(entity.available)
         await entity.async_select_option("Manual")

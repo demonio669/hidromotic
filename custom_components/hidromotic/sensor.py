@@ -154,6 +154,7 @@ class HidromoticDiagnosticBaseSensor(
     ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_{sensor_type}"
+        self._attr_name = name
         self._attr_translation_key = sensor_type
         self._attr_entity_registry_enabled_default = sensor_type in {
             "battery",
@@ -184,6 +185,7 @@ class HidromoticPumpSensor(CoordinatorEntity[HidromoticCoordinator], SensorEntit
     ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_pump_status"
+        self._attr_name = "Estado de bomba"
         self._attr_translation_key = "pump_status"
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
@@ -600,6 +602,7 @@ class HidromoticActiveScheduleSensor(
     """Report the currently active irrigation schedule."""
 
     _attr_has_entity_name = True
+    _attr_name = "Programa activo"
     _attr_translation_key = "active_schedule"
     _attr_icon = "mdi:calendar-clock"
 
@@ -627,6 +630,7 @@ class HidromoticActiveZoneSensor(
     """Report the active zone within the active schedule."""
 
     _attr_has_entity_name = True
+    _attr_name = "Zona de programa activa"
     _attr_translation_key = "active_schedule_zone"
     _attr_icon = "mdi:sprinkler"
 
@@ -672,6 +676,7 @@ class HidromoticScheduleRemainingSensor(
         self._riego_id = riego_id
         self._attr_unique_id = f"{entry.entry_id}_riego_{riego_id}_remaining"
         label = riego_data.get("label") or f"Riego {riego_id + 1}"
+        self._attr_name = f"{label} Tiempo restante"
         self._attr_translation_key = "schedule_remaining"
         self._attr_translation_placeholders = {"label": str(label)}
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
@@ -708,6 +713,8 @@ class HidromoticTankLevelSensor(CoordinatorEntity[HidromoticCoordinator], Sensor
         self._tank_id = tank_id
 
         self._attr_unique_id = f"{entry.entry_id}_tank_{tank_id}_level"
+        label = tank_data.get("label") or f"Tanque {tank_id + 1}"
+        self._attr_name = f"{label} Nivel"
         self._attr_translation_key = "tank_level"
         self._attr_translation_placeholders = {
             "label": str(tank_data.get("label") or f"Tanque {tank_id + 1}")
@@ -743,6 +750,8 @@ class HidromoticTankEmptyStateSensor(
         super().__init__(coordinator)
         self._tank_id = tank_id
         self._attr_unique_id = f"{entry.entry_id}_tank_{tank_id}_empty"
+        base_label = tank_data.get("label") or f"Tanque {tank_id + 1}"
+        self._attr_name = f"{base_label} Vacío"
         self._attr_translation_key = "tank_empty"
         self._attr_translation_placeholders = {
             "label": str(tank_data.get("label") or f"Tanque {tank_id + 1}")
@@ -780,6 +789,8 @@ class HidromoticTankFullStateSensor(HidromoticTankEmptyStateSensor):
     ) -> None:
         super().__init__(coordinator, entry, tank_id, tank_data)
         self._attr_unique_id = f"{entry.entry_id}_tank_{tank_id}_full"
+        base_label = tank_data.get("label") or f"Tanque {tank_id + 1}"
+        self._attr_name = f"{base_label} Lleno"
         self._attr_translation_key = "tank_full"
         self._attr_translation_placeholders = {
             "label": str(tank_data.get("label") or f"Tanque {tank_id + 1}")

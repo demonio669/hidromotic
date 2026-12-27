@@ -134,6 +134,7 @@ class HidromoticPoolDurationNumber(
 
         self._attr_unique_id = f"{entry.entry_id}_pool_{pool_id}_duration_set"
         base_label = pool_data.get("label") or f"Piscina {pool_id + 1}"
+        self._attr_name = f"{base_label} Tiempo de Llenado"
         self._attr_translation_key = "pool_duration"
         self._attr_translation_placeholders = {"label": str(base_label)}
 
@@ -190,6 +191,7 @@ class HidromoticZoneDurationNumber(
             else f"Zona {zone_label}"
         )
         self._attr_unique_id = f"{entry.entry_id}_zone_{zone_id}_duration_set"
+        self._attr_name = f"{entity_name} Duración"
         self._attr_translation_key = "zone_duration"
         self._attr_translation_placeholders = {"label": entity_name}
 
@@ -240,6 +242,7 @@ class HidromoticTankDurationNumber(
         self._tank_id = tank_id
         self._attr_unique_id = f"{entry.entry_id}_tank_{tank_id}_duration_set"
         base_label = tank_data.get("label") or f"Tanque {tank_id + 1}"
+        self._attr_name = f"{base_label} Tiempo de Llenado"
         self._attr_translation_key = "tank_duration"
         self._attr_translation_placeholders = {"label": str(base_label)}
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
@@ -289,6 +292,7 @@ class HidromoticScheduleZoneDurationNumber(
             f"{entry.entry_id}_riego_{riego_id}_zone_{zone_index}_duration_set"
         )
         schedule_label = riego_data.get("label") or f"Riego {riego_id + 1}"
+        self._attr_name = f"{schedule_label} Zona {zone_index + 1} Duración"
         self._attr_translation_key = "schedule_zone_duration"
         self._attr_translation_placeholders = {
             "label": str(schedule_label),

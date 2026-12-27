@@ -81,6 +81,7 @@ class HidromoticExternalPauseBinarySensor(
     ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_external_pause"
+        self._attr_name = "Pausa Externa"
         self._attr_translation_key = "external_pause"
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
@@ -103,6 +104,7 @@ class HidromoticRainBlockedBinarySensor(
     ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_rain_blocked"
+        self._attr_name = "Riego Bloqueado por Lluvia"
         self._attr_translation_key = "rain_blocked"
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
@@ -120,6 +122,7 @@ class HidromoticCloudConfigErrorBinarySensor(
     _attr_has_entity_name = True
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_name = "Error de configuración Cloud"
     _attr_translation_key = "cloud_config_error"
 
     def __init__(
@@ -201,6 +204,7 @@ class HidromoticPhysicalInputSensor(
 
         tipo_name = input_data.get("tipo_name", f"Entrada {input_id + 1}")
         self._attr_unique_id = f"{entry.entry_id}_input_{input_id}"
+        self._attr_name = f"Entrada {input_id + 1} ({tipo_name})"
         self._attr_translation_key = "physical_input"
         self._attr_translation_placeholders = {
             "number": str(input_id + 1),

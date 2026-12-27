@@ -71,6 +71,7 @@ class HidromoticTankModeSelect(CoordinatorEntity[HidromoticCoordinator], SelectE
         self._tank_id = tank_id
         self._attr_unique_id = f"{entry.entry_id}_tank_{tank_id}_mode"
         base_label = tank_data.get("label") or f"Tanque {tank_id + 1}"
+        self._attr_name = f"{base_label} Modo"
         self._attr_translation_key = "tank_mode"
         self._attr_translation_placeholders = {"label": str(base_label)}
         self._attr_device_info = hidromotic_device_info(coordinator, entry)

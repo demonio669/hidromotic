@@ -143,6 +143,7 @@ class HidromoticBaseSwitch(CoordinatorEntity[HidromoticCoordinator], SwitchEntit
         self._entity_type = entity_type
 
         self._attr_unique_id = f"{entry.entry_id}_{entity_type}_{entity_id}"
+        self._attr_name = str(entity_data.get("label") or default_name)
         self._attr_translation_key = f"{entity_type}_output"
         self._attr_translation_placeholders = {
             "label": str(entity_data.get("label") or default_name)
@@ -357,6 +358,7 @@ class HidromoticAutoRiegoSwitch(CoordinatorEntity[HidromoticCoordinator], Switch
     ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_auto_riego"
+        self._attr_name = "Auto irrigation"
         self._attr_translation_key = "auto_riego"
 
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
