@@ -159,19 +159,7 @@ class HidromoticDiagnosticBaseSensor(
         self._attr_unique_id = f"{entry.entry_id}_{sensor_type}"
         self._attr_name = name
         self._attr_translation_key = sensor_type
-        self._attr_entity_registry_enabled_default = sensor_type in {
-            "battery",
-            "cloud_username",
-            "connection_mode",
-            "device_id",
-            "esp_version",
-            "ip_address",
-            "os_version",
-            "pump_marcha",
-            "uptime",
-            "wifi_signal",
-            "wifi_ssid",
-        }
+        self._attr_entity_registry_enabled_default = True
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
 

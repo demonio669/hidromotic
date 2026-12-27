@@ -62,7 +62,11 @@ rules:
   entity-device-class: todo
   entity-translations: done
   docs-data-update: todo
-  entity-disabled-by-default: done
+  entity-disabled-by-default:
+    status: exempt
+    comment: |
+      All diagnostic entities are intentionally enabled by default for this
+      hardware-focused integration.
   discovery: todo
   exception-translations: todo
   devices: done

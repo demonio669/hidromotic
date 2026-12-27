@@ -20,6 +20,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import HidromoticCoordinator
+from .entity_helpers import enable_diagnostic_entities
 
 PLATFORMS: list[Platform] = [
     Platform.SWITCH,
@@ -86,6 +87,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HidromoticConfigEntry) -
         hass.config_entries.async_update_entry(entry, unique_id=device_id)
 
     entry.runtime_data = coordinator
+    enable_diagnostic_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     return True

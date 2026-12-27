@@ -333,6 +333,9 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
             sensor.HidromoticUartResetCountSensor(self.coordinator, self.entry),
             sensor.HidromoticEspResetCountSensor(self.coordinator, self.entry),
         ]
+        self.assertTrue(
+            all(entity.entity_registry_enabled_default for entity in entities[1:])
+        )
         self.assertEqual(
             [entity.native_value for entity in entities],
             [

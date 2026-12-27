@@ -3,10 +3,15 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from homeassistant.helpers.entity_registry import RegistryEntryHider
+from homeassistant.const import EntityCategory
+from homeassistant.helpers.entity_registry import (
+    RegistryEntryDisabler,
+    RegistryEntryHider,
+)
 
 from custom_components.hidromotic import number, sensor, switch
 from custom_components.hidromotic.entity_helpers import (
+    enable_diagnostic_entities,
     output_is_available,
     update_output_entity_visibility,
 )
@@ -60,6 +65,40 @@ class HidromoticEntityVisibilityTests(unittest.IsolatedAsyncioTestCase):
         self.registry.async_update_entity.reset_mock()
         update_output_entity_visibility(self.hass, "switch", "entry-1_zone_0", True)
         self.registry.async_update_entity.assert_not_called()
+
+    def test_enable_diagnostic_entities_preserves_user_choice(self) -> None:
+        integration_disabled = MagicMock(
+            config_entry_id="entry-1",
+            entity_category=EntityCategory.DIAGNOSTIC,
+            disabled_by=RegistryEntryDisabler.INTEGRATION,
+        )
+        user_disabled = MagicMock(
+            config_entry_id="entry-1",
+            entity_category=EntityCategory.DIAGNOSTIC,
+            disabled_by=RegistryEntryDisabler.USER,
+        )
+        other_entry = MagicMock(
+            config_entry_id="entry-2",
+            entity_category=EntityCategory.DIAGNOSTIC,
+            disabled_by=RegistryEntryDisabler.INTEGRATION,
+        )
+        normal_entity = MagicMock(
+            config_entry_id="entry-1",
+            entity_category=None,
+            disabled_by=RegistryEntryDisabler.INTEGRATION,
+        )
+        self.registry.entities = {
+            "sensor.integration_disabled": integration_disabled,
+            "sensor.user_disabled": user_disabled,
+            "sensor.other_entry": other_entry,
+            "switch.normal": normal_entity,
+        }
+
+        enable_diagnostic_entities(self.hass, self.entry)
+
+        self.registry.async_update_entity.assert_called_once_with(
+            "sensor.integration_disabled", disabled_by=None
+        )
 
     async def test_switches_skip_disabled_outputs_and_add_them_when_enabled(
         self,

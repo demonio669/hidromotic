@@ -6,10 +6,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity_registry import RegistryEntryHider
+from homeassistant.helpers.entity_registry import (
+    RegistryEntryDisabler,
+    RegistryEntryHider,
+)
 
 from .const import CONNECTION_TYPE_CLOUD, DOMAIN, STATE_DISABLED
 from .coordinator import HidromoticCoordinator
@@ -73,3 +77,18 @@ def update_output_entity_visibility(
         registry.async_update_entity(
             entity_id, hidden_by=RegistryEntryHider.INTEGRATION
         )
+
+
+def enable_diagnostic_entities(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+) -> None:
+    """Enable diagnostics previously disabled by the integration."""
+    registry = er.async_get(hass)
+    for entity_id, registry_entry in registry.entities.items():
+        if (
+            registry_entry.config_entry_id == entry.entry_id
+            and registry_entry.entity_category == EntityCategory.DIAGNOSTIC
+            and registry_entry.disabled_by == RegistryEntryDisabler.INTEGRATION
+        ):
+            registry.async_update_entity(entity_id, disabled_by=None)
