@@ -46,6 +46,7 @@ INPUT_TYPE_MAP = {
     10: "Tanque 4 lleno",
     11: "Pausa-SÍ",
     12: "Pausa-NO",
+    13: "Botón",
 }
 
 
@@ -533,12 +534,14 @@ class HidromoticClient:
                 i += 17
 
             elif section == ord("E"):
-                if remaining < 17:
+                input_record_size = 5 if self._data["pic_version"] > 710 else 4
+                section_size = 1 + input_record_size * 4
+                if remaining < section_size:
                     return truncated("E", i)
                 section_offset = i
                 inputs = {}
                 for input_id in range(4):
-                    offset = i + 1 + input_id * 4
+                    offset = i + 1 + input_id * input_record_size
                     tipo = data[offset]
                     invert = data[offset + 1] == 1
                     raw_estado = data[offset + 3] == 1
@@ -551,12 +554,15 @@ class HidromoticClient:
                         "raw_estado": raw_estado,
                         "estado": raw_estado ^ invert,
                     }
+                    if input_record_size == 5:
+                        inputs[input_id]["count"] = data[offset + 4]
                 self._data["inputs"] = inputs
-                i += 17
+                i += section_size
                 _LOGGER.debug(
-                    "Full config E section: offset=%d consumed=17 raw=%s inputs=%s "
+                    "Full config E section: offset=%d consumed=%d raw=%s inputs=%s "
                     "next_offset=%d next_byte=%s",
                     section_offset,
+                    section_size,
                     data[section_offset:i].hex(" "),
                     inputs,
                     i,
@@ -784,6 +790,17 @@ class HidromoticClient:
                 )
                 i += 3
 
+            elif section == ord("k"):
+                if remaining < 15:
+                    return truncated("k", i)
+                self._data["button_enabled"] = data[i + 1] != 0
+                self._data["button_functions"] = list(data[i + 2 : i + 12])
+                self._data["button_count"] = int.from_bytes(
+                    data[i + 12 : i + 14], "little"
+                )
+                self._data["button_fault"] = data[i + 14]
+                i += 15
+
             else:
                 _LOGGER.debug(
                     "Skipping unknown full configuration byte at offset %d: 0x%02X",
@@ -857,7 +874,8 @@ class HidromoticClient:
                 i += 3
 
             elif section == ord("E"):
-                if remaining < 3:
+                record_size = 4 if self._data.get("pic_version", 0) > 710 else 3
+                if remaining < record_size:
                     truncated("E", i)
                     return
                 input_id = data[i + 1]
@@ -867,7 +885,9 @@ class HidromoticClient:
                     invert = inp.get("invert", False)
                     inp["raw_estado"] = raw_estado
                     inp["estado"] = raw_estado ^ invert
-                i += 3
+                    if record_size == 4:
+                        inp["count"] = data[i + 3]
+                i += record_size
 
             elif section == ord("R"):
                 if remaining < 3:
@@ -988,11 +1008,13 @@ class HidromoticClient:
                 i += 3
 
             elif section == ord("k"):
-                if remaining < 2:
+                if remaining < 3:
                     truncated("k", i)
                     return
-                self._data["button_state"] = data[i + 1]
-                i += 2
+                self._data["button_count"] = int.from_bytes(
+                    data[i + 1 : i + 3], "little"
+                )
+                i += 3
             else:
                 i += 1
 

@@ -1,6 +1,6 @@
 [project]
 name = "hidromotic-home-assistant"
-version = "1.0.63"
+version = "1.0.64"
 requires-python = ">=3.14"
 
 [tool.pytest.ini_options]

@@ -52,6 +52,7 @@ class InputData(TypedDict, total=False):
     actual: int
     raw_estado: bool
     estado: bool
+    count: int
 
 
 class HidromoticData(TypedDict, total=False):
@@ -87,7 +88,10 @@ class HidromoticData(TypedDict, total=False):
     bateria: int
     uart_reset_count: int
     esp_reset_count: int
-    button_state: int
+    button_enabled: bool
+    button_functions: list[int]
+    button_count: int
+    button_fault: int
     auto_riego: bool
     active_horario: int
     lluvia_bloqueado: bool

@@ -66,9 +66,6 @@ startWS = w => {
     p('h');
     cst.style.backgroundColor = '#FFFDD9';
     pve.AP = (ws.url.indexOf('ws://192.168.4.1/') != -1) || (ws.url.indexOf('msftconnecttest') != -1);
-    let _q = new URLSearchParams(location.search);
-    _v = _q.get('ap');
-    if (_v) pve.AP = (_v.toLowerCase() === 'true');
 
     ws_e.innerHTML = (pve.AP ? 'AP ' : '') + 'Conectado';
     pv.c_msg = 0;
@@ -93,11 +90,21 @@ onBodyLoad = () => {
   window.addEventListener('beforeunload', () => { if (ws) { ws.close(); ws = null } });
   hock.onkeydown = e => {
     if (e.keyCode == 13 && hock.value != '') {
-      if (hock.value == 'hock') pv.hock = 'hock';
-      else if (hock.value == 'showurl') device.innerHTML = pve.info.id + '<div>' + location.href + '</div>';
-      else if (hock.value.indexOf('ota_') == 0) {
-        if (location.host != 'hidromotic.com') location.href = location.origin + '/' + hock.value;
-      } else p(hock.value);
+      switch (hock.value) {
+        case 'hock': pv.hock = 'hock'; break;
+        case 'ap': pve.AP = 1; break;
+        case 'showurl': device.innerHTML = pve.info.id + '<div>' + location.href + '</div>'; break;
+        case 'ota_esp':
+        case 'ota_pic':
+          if (location.protocol == 'http:') location.href = location.origin + '/' + hock.value;
+          break;
+        default: p(hock.value); break;
+      }
+      // if (hock.value == 'hock') pv.hock = 'hock';
+      // else if (hock.value == 'showurl') device.innerHTML = pve.info.id + '<div>' + location.href + '</div>';
+      // else if (hock.value.indexOf('ota_') == 0) {
+      //   if (location.host != 'hidromotic.com') location.href = location.origin + '/' + hock.value;
+      // } else p(hock.value);
       hock.value = '';
     }
   };
@@ -132,6 +139,7 @@ id2hex = id => {
     case 10: return 'A';
     case 11: return 'B';
     case 12: return 'C';
+    case 13: return 'D';
   }
   return id;
 };
@@ -154,7 +162,6 @@ process = () => {
   //  -3,     -2,     -1,       0,    1, ...
   if (b.length == 1) return console.log(b[0].toString(16));
   
-
   // Full or running data
   switch (decoder.decode(b.slice(0, 1))) {
   case 'r': return console.log('rcon', Array.from(b).map(i=>('0' + i.toString(16)).slice(-2)).join(' '));
@@ -162,7 +169,6 @@ process = () => {
   /* C, mini?, version(2), conf version(2), pic id(2), fecha(8), LED(2), boton(12), Entrada(17), Bomba(3)*/
   // '{', len lo, len hi, Command, name/tipo, ver hi, lo, config hi, lo, pic id hi, lo, 'f', 7byte, ..., crc lo, hi, '}'
   //  -3,     -2,     -1,       0,         1,      2,  3,         4,  5,         6,  7,   8, 9-15, ...
-
     ii = (b[4] | (b[5] << 8));
     if (typeof pv.config_counter === 'undefined') pv.config_counter = ii;
     if (pv.config_counter != ii) rl_pic();
@@ -195,7 +201,7 @@ process = () => {
     for (let i = 16; i < b.length; i++) {
       m = decoder.decode(b.slice(i, i + 1));
       switch(m) {
-      case 'E': // Entradas, tipo, invert, actual, estado
+      case 'E': // Entradas, tipo, invert, actual, estado, count/falla
         pv.E = [];
         for (let j = 0; j < 4; j++) {
           pv.E[j] = { 
@@ -206,6 +212,7 @@ process = () => {
             estado : b[++i],
             l : ''
           };
+            pv.E[j].contar = b[++i];
         }
         break;
     
@@ -371,13 +378,19 @@ process = () => {
     if (typeof pv.pic_version === 'undefined') return p('#@C;');
   /* D, mini?, version(2), conf version(2), E, id, estado, B, estado, pausa externa, S, ..., L, ...*/
     if (typeof pv.L !== 'undefined') delete pv.L;
+    // b.forEach((v,i) => {
+    //   console.log(i, v.toString(16), String.fromCharCode(v));
+    // });
     for (let i = 6; i < b.length; i++) {
       m = decoder.decode(b.slice(i, i + 1));
+      console.log(b.length, i, m, b[i + 1].toString(16));
       switch(m) {
         case 'k': pv.Boton.b_contar = b[++i] | (b[++i] << 8); break;
 
         case 'E': // Entradas, tipo, estado
           pv.E[b[i + 1]].estado = b[i + 2];
+            pv.E[b[i + 1]].contar = b[i + 3];
+            i++;
           i += 2;
           break;
       
@@ -504,6 +517,7 @@ ws_msg = e => {
   // if (e.data) console.log(e, e.data);
   if (pv.hock) console.log(pv.c_msg, pv[ur], typeof(e.data), e);
   if (e.data instanceof ArrayBuffer){
+    if (typeof pv.b === 'undefined') pvm.menu = 'Manual';
     pv.b = new Uint8Array((new DataView(e.data)).buffer);
     // if (pv.b.length <= 5) { return console.log(pv.b); }
     if (mainContent.innerHTML.indexOf('Clave') == 0) return;
@@ -621,10 +635,30 @@ ws_msg = e => {
     if ((pvm.menu == 'Sistema') && (pvm.menuSistema == 'Wifi')) showWifi();
     break;
 
-  case 'espnow':
-    pve.espnow = j.espnow;
+  case 'hdmt_nodos':
+    pve.hdmt_nodos = j.hdmt_nodos;
     console.log(j);
     break;
+
+  case 'hdmt_nodo':
+    console.log(j.hdmt_nodo.data);
+    if (typeof pve.hdmt_nodos === 'undefined') break;
+    pve.hdmt_nodos.forEach(m => {
+      if (m.mac == j.hdmt_nodo.mac){
+        if (typeof j.hdmt_nodo.pair !== 'undefined') {
+          m.pair = j.hdmt_nodo.pair;
+          return;
+        }
+        if (typeof m.tipo === 'undefined') {
+          m.tipo = j.hdmt_nodo.tipo;
+          if ((pvm.menu == 'Sistema') && (pvm.menuSistema == 'Entradas')) {
+            showEntradas();
+          }
+        }
+        m.data = j.hdmt_nodo.data;
+
+      }
+    });
 
   // 2026-03-04 TODO : Where is 't' from?
   case 't':
@@ -740,7 +774,7 @@ showFecha = () => {
 };
 // ----------------------------------------------------------------------------
 // Botón
-rBotón = () => { rSistema('Botón') };
+rBotón = () => rSistema('Botón');
 sBotón = () => {
   if (pv1.LED.enabled != pv.LED.enabled) setConfig('l' + pv1.LED.enabled);
   if (pv1.Boton.enabled != pv.Boton.enabled) setConfig('be' + pv1.Boton.enabled);
@@ -873,7 +907,6 @@ onUPD = j => {
         if ((typeof pv.b !== "undefined") || (t == 0)) {
           mainTab.style.display = "";
           p("e"); p("#@C;");
-          console.log(pv.b, t);
           showMain();
           return clearInterval(tI);
         }
@@ -888,9 +921,13 @@ onFD = () => {
   let r = confirm('confirmar por defecto de fábrica?');
   if (r == false) return;
   rl_pic(); p('#@X;');
-  mainTab.style.display = 'none';
+  mainTab.innerHTML = '';
   mainContent.innerHTML = 'Sistema reset, espera...';
-  setTimeout(()=>{p('#@C;');menu("Manual")}, 10000);
+  pvm = {};
+  tI = setInterval(() => {
+    if (typeof pv.b === 'undefined') p('#@C;');
+    else { clearInterval(tI); showMain() }
+  }, 3000);
 };
 
 onSistemaReset = () => {
@@ -950,6 +987,7 @@ menuAdmin = val => {
   pvm.menuAdmin = val;
   if (gAdmin(o)) return;
   Array.from(adminTab.children).forEach(v => { v.className = ((v.firstChild.firstChild.innerHTML == val) ? 'active' : '' )});
+  pv1 = {};
   window['show' + val]();
 };
 
@@ -979,12 +1017,12 @@ setConfig = s => {
   // Limit packet size to 200, esp8266 UART tx buffer only work with 255 bytes.
   if ((str_cmd.length + s.length) > 200) { p(str_cmd); str_cmd = '#@' + s + ';';
   } else str_cmd += '#@' + s + ';';
-  if (s == '+') { p(str_cmd); str_cmd = ''; }
+  if (s[0] == '+') { p(str_cmd); str_cmd = ''; }
 };
 
 rAjustes = s => {
   pv1 = {};
-  AjustesGuardar.style.visibility = 'hidden';
+  // Cancel.style.visibility = AjustesGuardar.style.visibility = 'hidden';
   if (pvm.menu == "Ajustes") {
     if (pvm.menuAjustes == s) window["show" + s]();
     else menuAjustes(pvm.menuAjustes)
@@ -1018,6 +1056,7 @@ menuAjustes = val => {
     if (gAjustes(o)) return;
   }
   Array.from(ajustesTab.children).forEach(v => v.className = ((v.firstChild.firstChild.innerHTML == val) ? 'active' : ''));
+  pv1 = {};
   window['show' + val]();
 };
 
@@ -1096,7 +1135,7 @@ showCiclon = () => {
   ajustesContent.innerHTML = h;
   uCiclon();
 };
-rEntradas = () => { rSistema('Entradas') };
+rEntradas = () => rSistema('Entradas');
 sEntradas = () => {
   pv1.E.forEach((m, i) => { 
     let m1 = pv.E[i],s = 'E' + i;
@@ -1106,7 +1145,7 @@ sEntradas = () => {
 
   if (pv1.B.t3_pozoseco != pv.B.t3_pozoseco) setConfig('BT3' + (t_pozoseco.value));
   if (pv1.B.t4_pozoseco_auto_recover != pv.B.t4_pozoseco_auto_recover) setConfig('BT4' + (t_pozoseco_auto_recover.value * 60));
-  setConfig('+'); rSistema('Entradas')
+  pv = { c_msg: 0 }; setConfig('+'); rSistema('Entradas')
 };
 
 _ubEntradas = () => {
@@ -1121,10 +1160,12 @@ _ubEntradas = () => {
   Cancel.style.visibility = Guardar.style.visibility = (showBoton ? 'visible' : 'hidden');;
 };
 
-var opt_e;
-_eSelect = i => '<select id=E' + i + ' style=margin-top:20px; onchange=onEntradasTipo(' + i + ',this.selectedIndex)>' + opt_e + '</select>';
+var opt_e = '';
 uEntradas = () => {
   if (typeof pv1.E === 'undefined') return showEntradas();
+
+  let _eSelect = i => '<select id=E' + i + ' style=margin-top:20px; onchange=onEntradasTipo(' + i + ',this.selectedIndex)>' + opt_e + '</select>';
+
   pv1.E.forEach((m, i) => {
     // add parameters for detect agua
     let v = m.tipo, e = ge('TDE' + i);
@@ -1132,51 +1173,116 @@ uEntradas = () => {
       e.innerHTML = _eSelect(i) + '<br>Retraso en la hora de inicio :<input id=t_pozoseco type=number min=0 max=65 oninput={validity.valid||(value="");pv1.B.t3_pozoseco=value;_ubEntradas()} onkeypress={if(event.keyCode==13)blur()} onblur={value=((value<min)?min:value)} value=' + pv1.B.t3_pozoseco + ' > s<br>Reintentar después :<input id=t_pozoseco_auto_recover type=number min=0 max=1440 oninput={validity.valid||(value="");pv1.B.t4_pozoseco_auto_recover=value;_ubEntradas()} onkeypress={if(event.keyCode==13)blur()} onblur={value=((value<min)?min:value)} value=' + (pv1.B.t4_pozoseco_auto_recover / 60) + ' > minutos';
     } else if (e.innerHTML.indexOf('Retraso')) e.innerHTML = _eSelect(i);
     ge('E' + i).value = v;
-    let c = 'red';
-    switch(m.estado) {
-    case 0: c = 'transparent'; break;
-    case 1: c = 'lightgreen'; break;
-    }    
+
+    let c = 'lightgrey';
+    if (pv.E[i].tipo == m.tipo) {
+      switch(pv.E[i].estado) {
+      case 0: c = 'transparent'; break;
+      case 1: c = 'lightgreen'; break;
+      default: c = 'red'; break;
+      }
+    }
     ge('E' + i + 'E').style.backgroundColor = c;
 
-    v = m.invert; e = ge('E' + i + 'I');
-    e.firstChild.firstChild.innerHTML = (v ? 'SI': 'NO');
-    e.style.backgroundColor = (v ? 'orange': 'lightgreen');
+
+    e = ge('E' + i + 'I');
+    if (v == 13) e.style.visibility = 'hidden';
+    else {
+      e.style.visibility = 'visible';
+      v = m.invert;
+      e.firstChild.firstChild.innerHTML = (v ? 'SI': 'NO');
+      e.style.backgroundColor = (v ? 'orange': 'lightgreen');
+    }
   });
   _ubEntradas();
 };
 
 onEntradasTipo = (k, tipo) => {
-  let e = pv1.E[k];  
-  if ( tipo == 0 ) e.invert = 0;
-  else {
-    let inv = e.invert; // swap entradas if exists
-    pv1.E.forEach((m, i) => {
-      if ((i != k) && (m.tipo == tipo)) {
-        m.tipo = e.tipo;
-        e.invert = m.invert;
-        m.invert = inv;
-      }
-    });
+  let swap = 0; e = pv1.E[k];
+  switch (tipo) {
+    case 0: e.invert = 0; break;
+    default:
+      let inv = e.invert; // swap entradas if exists
+      pv1.E.forEach((m, i) => {
+        if ((i != k) && (m.tipo == tipo)) {
+          m.tipo = e.tipo;
+          e.invert = m.invert;
+          m.invert = inv;
+          swap = 1;
+        }
+      });
+
+      break;
+  }
+  if (tipo == 13) e.invert = 0;
+  if (swap == 0) {
+    if (pv.E[k].tipo == tipo) e.invert = pv.E[k].invert;
   }
   e.tipo = tipo; uEntradas()
 };
 
+onNodosTipo = (i, j, s) => {
+  let n = pv1.hdmt_nodos[i];
+
+  p('#@EN' + n.mac + 'E' + j + 'T' + n.tipo[j] + 'S' + s);
+  p('e.np ' + pve.info.mac);
+
+};
 
 // TO Enable instant entrada respond, call '#@EY;'
 showEntradas = () => {
+  if (typeof pv.b === 'undefined') {
+    tI = setInterval(() => {
+    if (typeof pv.b === 'undefined') p('#@C;');
+    else { clearInterval(tI); showEntradas() }
+    }, 3000);
+    return;
+  }
+
+  if (typeof pve.hdmt_nodos === 'undefined') {
+    p('e.ns');
+  }
+
   // clone object
   if (typeof pv1.E === 'undefined') {
     pv1.E = JSON.parse(JSON.stringify(pv.E));
     pv1.B = JSON.parse(JSON.stringify(pv.B));
   }
 
-  if (typeof opt_e === 'undefined') {
-    ((pv.pic_version < 362) ? ['Ninguna', 'Pausa Externa', 'Sensor de Lluvia', 'Tanque 1 vacío', 'Tanque 1 lleno', 'Tanque 2 vacío', 'Tanque 2 lleno', 'Tanque 3 vacío', 'Tanque 3 lleno', 'Tanque 4 vacío', 'Tanque 4 lleno'] : ['Ninguna', 'Detector de agua', 'Sensor de Lluvia', 'Tanque 1 vacío', 'Tanque 1 lleno', 'Tanque 2 vacío', 'Tanque 2 lleno', 'Tanque 3 vacío', 'Tanque 3 lleno', 'Tanque 4 vacío', 'Tanque 4 lleno', 'Pausa-SÍ', 'Pausa-NO']).forEach((t, i) => { opt_e += '<option value=' + i + ' >' + t + '</option>'});
+  if (opt_e == '') {
+     ['Ninguna', 'Detector de agua', 'Sensor de Lluvia', 'Tanque 1 vacío', 'Tanque 1 lleno', 'Tanque 2 vacío', 'Tanque 2 lleno', 'Tanque 3 vacío', 'Tanque 3 lleno', 'Tanque 4 vacío', 'Tanque 4 lleno', 'Pausa-SÍ', 'Pausa-NO', 'Boton'].forEach((t, i) => {
+      opt_e += '<option value=' + i + ' >' + t + '</option>'
+    });
   }
 
   let h = '<div class=gpiot >' + _gpio_svg('Entrada', 20, 1) +  _gpio_svg('Módulo', 60, 1) + _gpio_svg('Invertir', 20, 1) + '</div>';
-  pv1.E.forEach((_, i) => h += '<div class=gpio>' + _b10('E' + i + 'E', (i + 1), ' style="border:none;outline:none;"') + '<div id=TDE' + i + '>' + _eSelect(i) + '</div>' + _b10('E' + i + 'I', '', ' onclick={pv1.E[' + i + '].invert^=1;uEntradas()}') + '</div>' );
+  pv1.E.forEach((_, i) => h += '<div class=gpio>' + _b10('E' + i + 'E', (i + 1), ' style="border:none;outline:none;"') + '<div id=TDE' + i + '></div>' + _b10('E' + i + 'I', '', ' onclick={pv1.E[' + i + '].invert^=1;uEntradas()}') + '</div>' );
+
+  if (typeof pve.hdmt_nodos !== 'undefined') {
+    if (typeof pv1.hdmt_nodos === 'undefined') pv1.hdmt_nodos = JSON.parse(JSON.stringify(pve.hdmt_nodos));
+    let _b10 = (i, t, c) => '<div><button' + ((i == '') ? '' : (' id=' + i)) + c + ' ><svg viewBox="-20 -15 40 20"><text>' + t + '</text></svg></button></div>';
+    pv1.hdmt_nodos.forEach((m, i) => {
+      if (typeof m.tipo === 'undefined') {
+        if (typeof pve.hdmt_nodos[i].tipo === 'undefined') return;
+        m.tipo = JSON.parse(JSON.stringify(pve.hdmt_nodos[i].tipo));
+      }
+
+      h += '<h3>HDMT/' + m.mac + '</h3>';
+      m.tipo.forEach((t, j) => {
+        switch (t) {
+          case '21':
+            let opt = '<option value=0>Ninguna</option>';
+            pv.S.forEach(s => {
+              if (s.tipo[0] == '2')
+                opt += '<option value=' + s.tipo + ' >' + ((s.l == '') ? ('Tanque ' + s.tipo[1]) : s.l) + '</option>'
+            });
+
+            let s = 'N' + i + 'E' + j;
+            h += '<div class=gpio>' + _b10(s + 'E', 'Nivel ' + (j + 1), ' style="border:none;outline:none;"') + '<div><select id=' + s + 'T style=margin-top:20px; onchange=onNodosTipo(' + i + ',' + j + ',this.selectedIndex)>' + opt + '</select></div></div>'
+        }
+      });
+    });
+  }
 
   h += '<hr><div class=div3 >' + _b('window["r"+pvm.menuSistema]()', 'Cancelar', 'Cancel', 'hidden') + _nbsp + _b('window["s"+pvm.menuSistema]()', 'Guardar', 'Guardar', 'hidden') + '</div>';
   sistemaContent.innerHTML = h;
@@ -1224,7 +1330,9 @@ showInfo = () => {
 
   if (typeof pv.pic_version !== 'undefined') {
     m = pv.Batería;
-    h += h1('Tipo', pv.pic_name) +  h1('Version PIC', pv.pic_version) + h1('Chip ID', pv.pic_id + ', ' + pv.pic_rev) + h1('PIC Fecha', pv.f.f.toLocaleString('es-AR', {dateStyle:'short', timeStyle:'short'})) + h1('Bomba Marcha', pv.B.marcha + ' minutos') + h1('Batería', ((m == 0) ? 'sin Batería' : m + '%'));
+    h += h1('Tipo', pv.pic_name) +  h1('Version PIC', pv.pic_version) + h1('Chip ID', pv.pic_id + ', ' + pv.pic_rev) + h1('PIC Fecha', pv.f.f.toLocaleString('es-AR', {dateStyle:'short', timeStyle:'short'}));
+    if (typeof pv.B !== 'undefined') h += h1('Bomba Marcha', pv.B.marcha + ' minutos');
+    h += h1('Batería', ((m == 0) ? 'sin Batería' : m + '%'));
     if (typeof pic_info !== 'undefined') h += pic_info();
     h += '<br>';
   }
@@ -1270,6 +1378,7 @@ menu = val => {
   
   Array.from(mainTab.children).forEach(v => { v.className = ((v.firstChild.firstChild.innerHTML == val) ? 'active' : '' )});
   mainContent.style.display = '';
+  pv1 = {};
   switch (val) {
   case 'Sistema':
     if (pvm.menuSistema == 'Wifi') pve.mWifi--;
@@ -1328,7 +1437,7 @@ showMain = () => {
     let h = '', tl = 'tab' + t.length;
     t.forEach(v => h += _menu_b('menu(\'' + v + '\')', v));
     mainTab.style.display = '';
-    // if (l == 0) mainTab.classList.add(tl)
+    // if (l == 0) mainTab.classList.add(tl);
     // else mainTab.classList.replace('tab' + mainTab.children.length, tl);
     mainTab.innerHTML = h;
     if (typeof pvm.menu === 'undefined') pvm.menu = (pv.b ? 'Manual' : 'Info');
@@ -1419,7 +1528,7 @@ showManual = () => {
     return;
   }
 
-  if (!pv.B) return;
+  if (typeof pv.B === 'undefined') return;
   if (pv.B.estado != 11) {
     if (ti_bomba) clearInterval(ti_bomba);
     ti_bomba = null;
@@ -1498,9 +1607,9 @@ showManual = () => {
           s = (es, t) => '<div><button ' + es + ' >' + a("Auto Riego " + t) + '</button></div>';
 
         if (pv.R.modo != 0) {
-          h += s('style=background-color:#5881FF onclick="{p(\'#@RA0;#@+;\');delete pv1.R}"', 'Activado');
+          h += s('style=background-color:#5881FF onclick=p("#@RA0;#@+;")', 'Activado');
           if (pv.R.sensorDeLluvia == 1) h += s('style=background-color:red;', 'Bloqueado');
-        } else h += s('onclick="{p(\'#@RA1;#@+;\');delete pv1.R}"', 'Desactivado');
+        } else h += s('onclick=p("#@RA1;#@+;")', 'Desactivado');
         
         h += '</div>' + t;
       } else if (t.length != 0) h += '<br>' + t;
@@ -1962,10 +2071,7 @@ sSalidas = () => {
     if (m.bomba != c.bomba) setConfig(s + 'B' + m.bomba); // #@SiBb - bomba
     if (m.l != c.l) setConfig(s + 'L' + m.l);             // #@SiL... - Label
   });
-  delete pv.testBoton;
-  Guardar.style.visibility = 'hidden';
-  Cancel.firstChild.firstChild.innerHTML = 'Clear Test';
-  rl_pic(); setConfig('+'); rSistema('Salidas')
+  pv = { c_msg: 0 }; setConfig('+;#@Q1000'); rSalidas();
 };
 
 _ubSalidas = () => {
@@ -1974,17 +2080,14 @@ _ubSalidas = () => {
     let m1 = pv.S[i];
     if ((m.tipo != m1.tipo) || (m.bomba != m1.bomba) || (m.l != m1.l)) showBoton = true
   });
-  Guardar.style.visibility = (showBoton ? 'visible' : 'hidden');
   Cancel.firstChild.firstChild.innerHTML = (showBoton ? 'Cancelar' : 'Clear Test');
+  Cancel.style.visibility = ((pv.testBoton || showBoton) ? 'visible' : 'hidden');
+  Guardar.style.visibility = (showBoton ? 'visible' : 'hidden');
 };
 
-clear_test = () => {
-  delete pv.M; delete pv.T; delete pv.P; delete pv.Z; delete pv.S; delete pv.testBoton;
-  delete pv1.M; delete pv1.T; delete pv1.P;delete pv1.Z; delete pv1.S;
-  p('#@SD;');
-};
+clear_test = () => { delete pv.M; delete pv.T; delete pv.P; delete pv.Z; delete pv.S; delete pv.testBoton; pv1 = {}; p('#@SD;') };
 
-probar = () => { p('#@ST;'); pv.testBoton = 1; delete pv1.S };
+probar = () => { p('#@ST;'); pv.testBoton = 1; pv1 = {}; sistemaContent.innerHTML = 'Probando la salidas ...' };
 
 uSalidas = () => {
   if (typeof pv1.S === 'undefined') return showSalidas();// clone object
@@ -2032,8 +2135,18 @@ onSalidasTipo = (k, tipo) => {
   uSalidas()
 };
 
-var opt_s;
+var opt_s, tS;
 showSalidas = () => {
+  if (typeof pv.S === 'undefined') {
+    if (tS == null) {
+      tS = setInterval(() => {
+        if (typeof pv.S === 'undefined') { p('#@C;')
+        } else { clearInterval(tS); tS = null; showSalidas() }
+      }, 3000);
+    }
+    return;
+  }
+
   if (typeof pv1.S === 'undefined') pv1.S = JSON.parse(JSON.stringify(pv.S)); // clone object
 
   if (typeof opt_s === 'undefined') {
@@ -2042,8 +2155,8 @@ showSalidas = () => {
   }
 
   let h = '<div class=gpiot>' + _gpio_svg('Salida', 20, 1) +  _gpio_svg('Módulo / Desc', 60, 1) + _gpio_svg(' Bomba', 20, 1) + '</div>';
-  pv1.S.forEach((_, i) => h += '<div class=gpio>' + _b10('S' + i + 'E', (i + 1), ' style="border:none;outline:none;"') + '<div><select id=S' + i + 'T onchange=onSalidasTipo(' + i + ',value)>' + opt_s + '</select><br><input id=S' + i + 'L style=margin-top:3px;margin-bottom:10px; maxlength=24 oninput={pv1.S[' + i + '].l=value;_ubSalidas()} ></div>' + _b10('S' + i + 'B', '', ' onclick={pv1.S[' + i + '].bomba^=1;uSalidas()}') + '</div>' );
-  h += '<hr><div class=div3 >' + _b('{firstChild.firstChild.innerHTML=="Calcelar"?window["r"+pvm.menuSistema]():clear_test()}', 'Clear Test', 'Cancel', 'visible') + _b2l('probar()', 'Probar Salidas') + _b('window["s"+pvm.menuSistema]()', 'Guardar', 'Guardar', 'hidden') + '</div>';
+  pv1.S.forEach((_, i) => h += '<div class=gpio>' + _b10('S' + i + 'E', (i + 1), ' style="border:none;outline:none;" onclick={if(pv.hock)p("#@SM' + i + '2;")}') + '<div><select id=S' + i + 'T onchange=onSalidasTipo(' + i + ',value)>' + opt_s + '</select><br><input id=S' + i + 'L style=margin-top:3px;margin-bottom:10px; maxlength=24 oninput={pv1.S[' + i + '].l=value;_ubSalidas()} ></div>' + _b10('S' + i + 'B', '', ' onclick={pv1.S[' + i + '].bomba^=1;uSalidas()}') + '</div>' );
+  h += '<hr><div class=div3 >' + _b('{firstChild.firstChild.innerHTML=="Calcelar"?window["r"+pvm.menuSistema]():clear_test()}', 'Clear Test', 'Cancel', '') + _b2l('probar()', 'Probar Salidas') + _b('window["s"+pvm.menuSistema]()', 'Guardar', 'Guardar', '') + '</div>';
 
   sistemaContent.innerHTML = h;
   uSalidas();
@@ -2058,12 +2171,13 @@ sBomba = () => {
   if (pv1.B.t0_offduración != pv.B.t0_offduración) setConfig('BT0' + pv1.B.t0_offduración);
   if (pv1.B.t1_onDelay != pv.B.t1_onDelay) setConfig('BT1' + pv1.B.t1_onDelay);
   if (pv1.B.t2_desactivando != pv.B.t2_desactivando) setConfig('BT2' + pv1.B.t2_desactivando);
+  delete pv.B;
   setConfig('+'); rSistema('Bomba')
 };
 
 _ubBomba = () => {
-  let m = pv.B, m1 = pv1.B, showBoton = ((m1.t0_offduración != m.t0_offduración) || (m1.t1_onDelay != m.t1_onDelay) || (m1.t2_desactivando != m.t2_desactivando) ? 'visible' : 'hidden');
-  Cancel.style.visibility = Guardar.style.visibility = showBoton;
+  let m = pv.B, m1 = pv1.B;
+  Cancel.style.visibility = Guardar.style.visibility = (((m1.t0_offduración != m.t0_offduración) || (m1.t1_onDelay != m.t1_onDelay) || (m1.t2_desactivando != m.t2_desactivando)) ? 'visible' : 'hidden');
 };
 
 uBomba = () => {
@@ -2074,6 +2188,13 @@ uBomba = () => {
 };
 
 showBomba = () => {
+  if (typeof pv.B === 'undefined') {
+    tI = setInterval(() => {
+    if (typeof pv.B === 'undefined') p('#@C;');
+    else { clearInterval(tI); showBomba() }
+    }, 3000);
+    return;
+  }
   if (typeof pv1.B === 'undefined') pv1.B = JSON.parse(JSON.stringify(pv.B)); // clone object
 
   let s = (i,a,b,v) => '<div><input id=BT' + i + ' type=number min=' + a + ' max=' + b + ' oninput={validity.valid||(value="");pv1.B.' + v + '=((value<min)?min:value)*1000;_ubBomba()} onkeypress={if(event.keyCode==13)blur()} onblur={value=((value<min)?min:value)} >s</div>',
@@ -2087,8 +2208,10 @@ showBomba = () => {
   uBomba();
 };
 rSistema = s => {
+  let h = 'hidden';
   pv1 = {};
-  Guardar.style.visibility = 'hidden';
+  if (ge('Cancel')) Cancel.style.visibility = h;
+  Guardar.style.visibility = h;
   if (pvm.menu == "Sistema") {
     if (pvm.menuSistema == s) window["show" + s]();
     else menuSistema(pvm.menuSistema)
@@ -2119,14 +2242,16 @@ gSistema = s => { // show modal if changes and not saved
 menuSistema = val => {
   let o = pvm.menuSistema;
   if (val == 'Wifi') {
-    if ((pvm.menuSistema != val) && (typeof pve.mWifi === 'undefined')) pve.mWifi = 1;
-    else if ((++pve.mWifi) > 2) pve.mWifi = 1;
+    if (pvm.menuSistema != val) {
+      if (typeof pve.mWifi === 'undefined') pve.mWifi = 1;
+    } else {
+      if ((++pve.mWifi) > 2) pve.mWifi = 1;
+    }
   }
 
   pvm.menuSistema = val;
   if (gSistema(o)) return;
   Array.from(sistemaTab.children).forEach(v => { v.className = ((v.firstChild.firstChild.innerHTML == val) ? 'active' : '' )});
-  pv1 = {};
   window['show' + val]()
 };
 
@@ -2248,7 +2373,7 @@ sWifi = () => {
   if (Object.keys(wifi).length) {
     if (ws) {
       wifi_alert = true;
-      Cancel.style.visibility = Guardar.style.visibility = 'hidden';
+      // Cancel.style.visibility = Guardar.style.visibility = 'hidden';
       pve.mWifi = 1;
       delete pve.info;
       pvWifi = void 0;
@@ -2256,7 +2381,7 @@ sWifi = () => {
       ws.send('{"id":300,"src":"me","method":"Config.Set","params":{"config":{"mqtt":{"enable":true},"wifi":' + JSON.stringify(wifi) + '},"save":true,"try_once":false,"reboot":true}}');
       // p("e.W1"); // reconnect wifi
 
-      pvm = void 0;
+      pvm = {};
       mainTab.style.display = 'none';
       mainContent.innerHTML = 'Sistema reconectando, espera ...';
 
@@ -2274,12 +2399,13 @@ sWifi = () => {
             if (m1.dhcp != m.dhcp) {
               mainTab.style.display = 'none';
               mainContent.innerHTML = 'Por favor, introduzca la nueva IP en la URL.';
+              return;
             }
           } else setTimeout(()=>{location.href = location.protocol + '//' + m1.IP3 + m1.IP4}, 10000);
       }
     }
   }
-  rSistema('Wifi')
+  // rSistema('Wifi')
 };
 
 uWB = () => {

@@ -410,7 +410,31 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
         frame[0] = ord("C")
         frame[2:4] = (845).to_bytes(2, "little")
         frame[4:6] = (65).to_bytes(2, "little")
-        frame.extend([ord("E"), *([1, 0, 0, 0] * 4)])
+        frame.extend(
+            [
+                ord("E"),
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                1,
+                1,
+                0,
+                0,
+                0,
+                2,
+                13,
+                0,
+                0,
+                1,
+                9,
+            ]
+        )
         frame.extend([ord("S"), 0x21, 0, 30, 0, 0, 0, 0, 0, 0])
         frame.extend([0] * (12 * 6 - 6))
 
@@ -421,12 +445,14 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
         output = "\n".join(logs.output)
         self.assertIn("pic_version=845 config_version=65", output)
-        self.assertIn("Full config E section: offset=16 consumed=17", output)
+        self.assertIn("Full config E section: offset=16 consumed=21", output)
         self.assertIn(
-            "Full config tank: slot=0 offset=34 type=0x21 state=0 duration=30",
+            "Full config tank: slot=0 offset=38 type=0x21 state=0 duration=30",
             output,
         )
         self.assertIn("mode=0 level=0 float_type=0", output)
+        self.assertEqual(client.data["inputs"][3]["tipo_name"], "Botón")
+        self.assertEqual(client.data["inputs"][3]["count"], 9)
         self.assertIn("Full config parsed: inputs=4 outputs=1 tanks=1", output)
 
     async def test_full_configuration_rejects_truncated_sections(self) -> None:
@@ -516,7 +542,7 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
         frame.extend([ord("L"), 1, 0x42, 0])
         frame.extend([ord("u"), 0x75, 4, 0])
         frame.extend([ord("c"), 3, 0])
-        frame.extend([ord("k"), 1])
+        frame.extend([ord("k"), 1, 2])
         frame.append(ord("?"))
 
         await client._parse_running_data(bytes(frame))
@@ -526,7 +552,35 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.data["tanks"][0]["nivel"], 4)
         self.assertEqual(client.data["ciclon"][0]["proximo_ciclon"], 90)
         self.assertEqual(client.data["riegos"][0]["duracion"], 10)
-        self.assertEqual(client.data["button_state"], 1)
+        self.assertEqual(client.data["button_count"], 0x0201)
+
+    async def test_running_frame_updates_input_count_on_recent_firmware(
+        self,
+    ) -> None:
+        client = HidromoticClient("chi.local")
+        client.data["pic_version"] = 845
+        client.data["inputs"] = {3: {"invert": False}}
+
+        await client._parse_running_data(
+            bytes([ord("D"), 0, 0, 0, 0, 0, ord("E"), 3, 1, 7])
+        )
+
+        self.assertTrue(client.data["inputs"][3]["estado"])
+        self.assertEqual(client.data["inputs"][3]["count"], 7)
+
+    async def test_full_configuration_parses_button_section(self) -> None:
+        client = HidromoticClient("chi.local")
+        frame = bytearray(16)
+        frame[0] = ord("C")
+        frame[1] = ord("M")
+        frame.extend([ord("k"), 1, *range(10), 0x34, 0x12, 2])
+        frame.extend([ord("S"), *([0] * 36)])
+
+        self.assertTrue(await client._parse_full_config(bytes(frame)))
+        self.assertTrue(client.data["button_enabled"])
+        self.assertEqual(client.data["button_functions"], list(range(10)))
+        self.assertEqual(client.data["button_count"], 0x1234)
+        self.assertEqual(client.data["button_fault"], 2)
 
     async def test_running_frame_ignores_invalid_data_and_truncated_sections(
         self,

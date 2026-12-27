@@ -460,12 +460,15 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.client.data["inputs"] = {
             0: {"tipo": 0},
             1: {"tipo": 1, "tipo_name": "Sensor de lluvia"},
+            3: {"tipo": 13, "tipo_name": "Botón"},
         }
         add_entities = MagicMock()
         await binary_sensor.async_setup_entry(MagicMock(), self.entry, add_entities)
 
         self.assertEqual(len(add_entities.call_args_list[0].args[0]), 3)
-        self.assertEqual(len(add_entities.call_args_list[1].args[0]), 1)
+        added_inputs = add_entities.call_args_list[1].args[0]
+        self.assertEqual(len(added_inputs), 2)
+        self.assertEqual(added_inputs[1].name, "Entrada 4 (Botón)")
         listener = self.coordinator.async_add_listener.call_args.args[0]
         listener()
         self.assertEqual(len(add_entities.call_args_list), 2)
