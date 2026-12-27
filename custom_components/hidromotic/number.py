@@ -297,11 +297,20 @@ class HidromoticScheduleZoneDurationNumber(
             f"{entry.entry_id}_riego_{riego_id}_zone_{zone_index}_duration_set"
         )
         schedule_label = riego_data.get("label") or f"Riego {riego_id + 1}"
-        self._attr_name = f"{schedule_label} Zona {zone_index + 1} Duración"
+        zone = coordinator.get_zones().get(zone_index)
+        zone_label = zone.get("label") if zone else None
+        fallback_label = f"Zona {zone_index + 1}"
+        if (
+            not isinstance(zone_label, str)
+            or not zone_label.strip()
+            or zone_label.casefold().strip() == fallback_label.casefold()
+        ):
+            zone_label = fallback_label
+        self._attr_name = f"{schedule_label} - {zone_label} Duración"
         self._attr_translation_key = "schedule_zone_duration"
         self._attr_translation_placeholders = {
             "label": str(schedule_label),
-            "zone": str(zone_index + 1),
+            "zone": str(zone_label),
         }
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 

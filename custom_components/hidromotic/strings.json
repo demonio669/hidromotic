@@ -112,7 +112,7 @@
         "name": "{label} duration"
       },
       "schedule_zone_duration": {
-        "name": "{label} zone {zone} duration"
+        "name": "{label} - {zone} duration"
       }
     },
     "select": {

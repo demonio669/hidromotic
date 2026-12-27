@@ -427,6 +427,9 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.client.data["active_horario"] = 0
         self.coordinator.async_set_riego_zone_duration = AsyncMock()
 
+        self.coordinator.get_zones.return_value = {
+            1: {"label": "Césped norte", "estado": 0}
+        }
         duration = number.HidromoticScheduleZoneDurationNumber(
             self.coordinator, self.entry, 0, 1, schedule
         )
@@ -437,6 +440,7 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(duration.native_value, 20)
+        self.assertEqual(duration.name, "Mañana - Césped norte Duración")
         await duration.async_set_native_value(25)
         self.coordinator.async_set_riego_zone_duration.assert_awaited_once_with(
             0, 1, 25
@@ -444,6 +448,12 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(active.native_value, "Mañana")
         self.assertEqual(active_zone.native_value, "Zona 2")
         self.assertEqual(remaining.native_value, 120)
+
+        self.coordinator.get_zones.return_value = {1: {"label": "Zona 2", "estado": 0}}
+        unnamed = number.HidromoticScheduleZoneDurationNumber(
+            self.coordinator, self.entry, 0, 1, schedule
+        )
+        self.assertEqual(unnamed.name, "Mañana - Zona 2 Duración")
 
     async def test_binary_sensor_setup_adds_physical_inputs(self) -> None:
         self.coordinator.get_tanks.return_value = {0: {"nivel": 1}}
