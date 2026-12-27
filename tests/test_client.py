@@ -56,7 +56,9 @@ class HidromoticClientParsingTests(unittest.IsolatedAsyncioTestCase):
         client._send_command.assert_awaited_once_with("#@HAZAD42;#@+;")
         self.assertEqual(client.data["riegos"][10]["zonas"]["duracion_11"], 42)
 
-    async def test_zone_output_duration_does_not_change_irrigation_programs(self) -> None:
+    async def test_zone_output_duration_does_not_change_irrigation_programs(
+        self,
+    ) -> None:
         client = HidromoticClient("localhost")
         client._send_command = AsyncMock()
         client.data["zones"] = {1: {"slot_id": 10, "duracion": 5}}
@@ -84,14 +86,47 @@ class HidromoticClientParsingTests(unittest.IsolatedAsyncioTestCase):
 
         frame = bytes(
             [
-                ord("D"), 0, 0, 0, 0, 0,
-                ord("B"), 1, 2, 3, 4, 5, 6,
-                ord("b"), 55, 0,
-                ord("E"), 0, 1,
-                ord("R"), 2, 1,
-                ord("H"), 0, 1, 2, 3, 10, 0, 0, 0,
-                ord("L"), 0, 0x41, 1, 5, 0,
-                ord("u"), 0x75, 0x34, 0x12,
+                ord("D"),
+                0,
+                0,
+                0,
+                0,
+                0,
+                ord("B"),
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                ord("b"),
+                55,
+                0,
+                ord("E"),
+                0,
+                1,
+                ord("R"),
+                2,
+                1,
+                ord("H"),
+                0,
+                1,
+                2,
+                3,
+                10,
+                0,
+                0,
+                0,
+                ord("L"),
+                0,
+                0x41,
+                1,
+                5,
+                0,
+                ord("u"),
+                0x75,
+                0x34,
+                0x12,
             ]
         )
 
@@ -110,7 +145,9 @@ class HidromoticClientParsingTests(unittest.IsolatedAsyncioTestCase):
     async def test_running_frame_is_ignored_before_full_config(self) -> None:
         client = HidromoticClient("localhost")
 
-        await client._parse_running_data(bytes([ord("D"), 0, 0, 0, 0, 0, ord("B"), 1, 0]))
+        await client._parse_running_data(
+            bytes([ord("D"), 0, 0, 0, 0, 0, ord("B"), 1, 0])
+        )
 
         self.assertNotIn("pump", client.data)
 
@@ -132,7 +169,9 @@ class HidromoticClientParsingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(client.data["lluvia_bloqueado"])
         self.assertEqual(client.data["uart_reset_count"], 0x1234)
 
-    async def test_full_config_consumes_sections_before_matching_marker_bytes(self) -> None:
+    async def test_full_config_consumes_sections_before_matching_marker_bytes(
+        self,
+    ) -> None:
         client = HidromoticClient("localhost")
         frame = bytearray(16)
         frame[0] = ord("C")
@@ -168,6 +207,9 @@ class HidromoticClientParsingTests(unittest.IsolatedAsyncioTestCase):
         riego[0] = ord("H")
         riego[1] = 0
         riego[2] = 1
+        riego[3] = 2
+        riego[4] = 1
+        riego[5:9] = (123).to_bytes(4, "little")
         riego[10] = 1
         riego[15] = 25
         riego[27] = 3
@@ -177,6 +219,8 @@ class HidromoticClientParsingTests(unittest.IsolatedAsyncioTestCase):
         await client._parse_full_config(bytes(frame))
 
         self.assertEqual(client.data["riegos"][0]["label"], "RHS")
+        self.assertEqual(client.data["riegos"][0]["active_zona"], 2)
+        self.assertEqual(client.data["riegos"][0]["duracion"], 123)
         self.assertEqual(client.data["riegos"][0]["zonas"]["duracion_1"], 25)
         self.assertTrue(client.data["auto_riego"])
 

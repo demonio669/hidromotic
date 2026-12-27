@@ -2,19 +2,15 @@
 
 from __future__ import annotations
 
-import logging
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.loader import async_get_integration
 
 from .client import (
     HidromoticClient,
-    hex_to_int,
-    int_to_hex,
     normalize_device_identifier,
 )
 from .cloud_client import HidromoticCloudClient
@@ -24,8 +20,6 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import HidromoticCoordinator
-
-_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [
     Platform.SWITCH,
@@ -64,6 +58,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HidromoticConfigEntry) -
 
     if not await coordinator.async_setup():
         await coordinator.async_shutdown()
+        if client.authentication_failed is True:
+            raise ConfigEntryAuthFailed(
+                "Hidromotic Cloud rejected the configured credentials"
+            )
         raise ConfigEntryNotReady(f"Failed to connect to {connection_name}")
 
     device_id = normalize_device_identifier(client.data.get("device_id"))

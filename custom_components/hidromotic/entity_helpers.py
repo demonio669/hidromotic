@@ -8,7 +8,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_registry import RegistryEntryHider
 
 from .const import CONNECTION_TYPE_CLOUD, DOMAIN, STATE_DISABLED
@@ -31,7 +31,7 @@ def hidromotic_device_info(
     device_id = client.data.get("device_id")
 
     return DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
+        identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
         name=entry.title,
         manufacturer="Hidromotic",
         model="CHI Smart Mini" if client.data.get("is_mini") else "CHI Smart",

@@ -7,7 +7,7 @@ para evitar la duplicación de código (Principio DRY).
 
 from __future__ import annotations
 
-import logging
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
@@ -16,15 +16,13 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import HidromoticConfigEntry
-from .const import STATE_ON
+from .const import OUTPUT_STATE_NAMES, STATE_ON
 from .coordinator import HidromoticCoordinator
 from .entity_helpers import (
     hidromotic_device_info,
     output_is_available,
     update_output_entity_visibility,
 )
-
-_LOGGER = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 1
 
@@ -93,7 +91,9 @@ async def async_setup_entry(
             if available and manguera_id not in added_mangueras:
                 added_mangueras.add(manguera_id)
                 new_entities.append(
-                    HidromoticMangueraSwitch(coordinator, entry, manguera_id, manguera_data)
+                    HidromoticMangueraSwitch(
+                        coordinator, entry, manguera_id, manguera_data
+                    )
                 )
 
         for ciclon_id, ciclon_data in ciclon.items():
@@ -136,19 +136,21 @@ class HidromoticBaseSwitch(CoordinatorEntity[HidromoticCoordinator], SwitchEntit
         entity_id: int,
         entity_type: str,
         default_name: str,
-        entity_data: dict[str, Any],
+        entity_data: Mapping[str, Any],
     ) -> None:
         super().__init__(coordinator)
         self._entity_id = entity_id
         self._entity_type = entity_type
-        self._entry = entry
 
         self._attr_unique_id = f"{entry.entry_id}_{entity_type}_{entity_id}"
-        self._attr_name = entity_data.get("label") or default_name
+        self._attr_translation_key = f"{entity_type}_output"
+        self._attr_translation_placeholders = {
+            "label": str(entity_data.get("label") or default_name)
+        }
 
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
-    def _get_collection(self) -> dict[int, dict[str, Any]]:
+    def _get_collection(self) -> dict[int, Mapping[str, Any]]:
         method_map = {
             "zone": self.coordinator.get_zones,
             "tank": self.coordinator.get_tanks,
@@ -157,7 +159,7 @@ class HidromoticBaseSwitch(CoordinatorEntity[HidromoticCoordinator], SwitchEntit
             "ciclon": self.coordinator.get_ciclon,
             "riego": self.coordinator.get_riegos,
         }
-        return method_map[self._entity_type]()
+        return method_map[self._entity_type]()  # type: ignore[return-value]
 
     @property
     def available(self) -> bool:
@@ -182,19 +184,24 @@ class HidromoticBaseSwitch(CoordinatorEntity[HidromoticCoordinator], SwitchEntit
     def extra_state_attributes(self) -> dict[str, Any]:
         item = self._get_collection().get(self._entity_id)
         if item:
-            return {"slot_id": item.get("slot_id")}
+            state = item.get("estado")
+            state_code = state if isinstance(state, int) else -1
+            return {
+                "slot_id": item.get("slot_id"),
+                "controller_state": OUTPUT_STATE_NAMES.get(
+                    state_code, f"unknown_{state}"
+                ),
+            }
         return {}
 
-
-# -------------------------------------------------------------------
-# Clases Específicas
-# -------------------------------------------------------------------
 
 class HidromoticZoneSwitch(HidromoticBaseSwitch):
     """Representation of a Hidromotic flooding zone switch."""
 
     def __init__(self, coordinator, entry, zone_id, zone_data):
-        super().__init__(coordinator, entry, zone_id, "zone", f"Zone {zone_id + 1}", zone_data)
+        super().__init__(
+            coordinator, entry, zone_id, "zone", f"Zone {zone_id + 1}", zone_data
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -215,7 +222,9 @@ class HidromoticTankSwitch(HidromoticBaseSwitch):
     """Representation of a Hidromotic tank filling switch."""
 
     def __init__(self, coordinator, entry, tank_id, tank_data):
-        super().__init__(coordinator, entry, tank_id, "tank", f"Tank {tank_id + 1}", tank_data)
+        super().__init__(
+            coordinator, entry, tank_id, "tank", f"Tank {tank_id + 1}", tank_data
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -247,7 +256,9 @@ class HidromoticPoolSwitch(HidromoticBaseSwitch):
     """Representation of a Hidromotic Pool switch."""
 
     def __init__(self, coordinator, entry, pool_id, pool_data):
-        super().__init__(coordinator, entry, pool_id, "pool", f"Pool {pool_id + 1}", pool_data)
+        super().__init__(
+            coordinator, entry, pool_id, "pool", f"Pool {pool_id + 1}", pool_data
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -268,7 +279,14 @@ class HidromoticMangueraSwitch(HidromoticBaseSwitch):
     """Representation of a Hidromotic Hose switch."""
 
     def __init__(self, coordinator, entry, manguera_id, manguera_data):
-        super().__init__(coordinator, entry, manguera_id, "manguera", f"Manguera {manguera_id + 1}", manguera_data)
+        super().__init__(
+            coordinator,
+            entry,
+            manguera_id,
+            "manguera",
+            f"Manguera {manguera_id + 1}",
+            manguera_data,
+        )
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self.coordinator.async_set_manguera_state(self._entity_id, True)
@@ -281,19 +299,28 @@ class HidromoticCiclonSwitch(HidromoticBaseSwitch):
     """Representation of a Hidromotic Cyclon output switch."""
 
     def __init__(self, coordinator, entry, ciclon_id, ciclon_data):
-        super().__init__(coordinator, entry, ciclon_id, "ciclon", f"Ciclon {ciclon_id + 1}", ciclon_data)
+        super().__init__(
+            coordinator,
+            entry,
+            ciclon_id,
+            "ciclon",
+            f"Ciclon {ciclon_id + 1}",
+            ciclon_data,
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         attrs = super().extra_state_attributes
         item = self._get_collection().get(self._entity_id)
         if item:
-            attrs.update({
-                "modo_ante_tareas": item.get("modo_ante_tareas"),
-                "modo_fin_de_tareas": item.get("modo_fin_de_tareas"),
-                "modo_tiempo": item.get("modo_tiempo"),
-                "proximo_ciclon_seg": item.get("proximo_ciclon", 0),
-            })
+            attrs.update(
+                {
+                    "modo_ante_tareas": item.get("modo_ante_tareas"),
+                    "modo_fin_de_tareas": item.get("modo_fin_de_tareas"),
+                    "modo_tiempo": item.get("modo_tiempo"),
+                    "proximo_ciclon_seg": item.get("proximo_ciclon", 0),
+                }
+            )
         return attrs
 
     async def async_turn_on(self, **kwargs: Any) -> None:
@@ -307,7 +334,9 @@ class HidromoticRiegoSwitch(HidromoticBaseSwitch):
     """Representation of a Hidromotic Irrigation program switch."""
 
     def __init__(self, coordinator, entry, riego_id, riego_data):
-        super().__init__(coordinator, entry, riego_id, "riego", f"Riego {riego_id + 1}", riego_data)
+        super().__init__(
+            coordinator, entry, riego_id, "riego", f"Riego {riego_id + 1}", riego_data
+        )
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self.coordinator.async_set_riego_state(self._entity_id, True)
@@ -327,9 +356,8 @@ class HidromoticAutoRiegoSwitch(CoordinatorEntity[HidromoticCoordinator], Switch
         entry: HidromoticConfigEntry,
     ) -> None:
         super().__init__(coordinator)
-        self._entry = entry
         self._attr_unique_id = f"{entry.entry_id}_auto_riego"
-        self._attr_name = "Auto irrigation"
+        self._attr_translation_key = "auto_riego"
 
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 

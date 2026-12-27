@@ -8,18 +8,23 @@ Antes de agregar la integración, configurá el equipo y sus salidas desde el
 Home Assistant mostrará las entidades correspondientes a los recursos
 configurados en el CHI.
 
-## Instalación mediante HACS
+## Instalación mediante Marketplace
 
-1. Verificá que [HACS](https://www.hacs.xyz/) esté instalado y configurado en Home
-   Assistant.
-2. Abrí **HACS** y entrá en **Integraciones**.
-3. Buscá **Hidromotic** en el catálogo de integraciones de HACS.
-4. Abrí la integración y seleccioná **Descargar**.
+1. En Home Assistant 2026.11 o posterior, abrí **Ajustes > Marketplace**.
+2. Entrá en **Integraciones** y buscá **Hidromotic** en el catálogo.
+3. Abrí **Hidromotic** para consultar sus detalles.
+4. Seleccioná **Descargar**.
 5. Reiniciá Home Assistant.
 
-Para actualizarla, abrí **HACS > Integraciones**, buscá **Hidromotic** e
-instalá la actualización disponible. Reiniciá Home Assistant para aplicar los
-cambios.
+El Marketplace reemplaza a HACS desde Home Assistant 2026.11 y conserva el mismo
+catálogo. Si usás Home Assistant 2026.10 o anterior, seguí usando
+[HACS](https://www.hacs.xyz/): abrí **HACS > Integraciones**, buscá
+**Hidromotic** y seleccioná **Descargar**.
+
+Para actualizarla, abrí **Ajustes > Marketplace > Integraciones**, buscá
+**Hidromotic** e instalá la actualización disponible. Reiniciá Home Assistant
+para aplicar los cambios. En versiones anteriores, realizá la actualización
+desde **HACS > Integraciones**.
 
 ## Configuración
 
@@ -32,6 +37,8 @@ cambios.
      [hidromotic.com](https://hidromotic.com/) asociada al CHI.
 4. Confirmá para finalizar. Para Local, el CHI debe ser accesible desde Home
    Assistant. Para Cloud, Home Assistant necesita acceso a Internet.
+   Si una cuenta Cloud tiene más de un CHI, seleccioná el equipo que querés
+   agregar.
 
 La conexión Cloud utiliza el inicio de sesión y el protocolo JSON del nuevo
 portal de Hidromotic. Recibe el estado del CHI y sus actualizaciones en tiempo
@@ -40,6 +47,8 @@ Si el CHI queda fuera de línea o deja de responder, las entidades se marcan
 como no disponibles aunque la conexión con el portal siga abierta. Las entradas
 ya configuradas conservan el ID de su CHI para no controlar otro equipo de la
 misma cuenta. Este cambio no afecta la conexión Local.
+Si las credenciales Cloud cambian, Home Assistant solicita reautenticación sin
+eliminar la entrada.
 
 ### Cambiar el modo de conexión
 
@@ -60,11 +69,15 @@ puede crear:
 - **Selectores de modo** para elegir entre manual y automático en cada tanque
   que tenga un flotante configurado.
 - **Controles numéricos** para ajustar en minutos la duración de las zonas,
-  piscinas y tanques.
+  piscinas, tanques y cada zona de los programas de riego.
 - **Sensores** de estado de bomba, nivel de tanque, entradas físicas y datos de
   diagnóstico y conectividad: Wi-Fi, MQTT, versiones del sistema, memoria y
-  punto de acceso del CHI, modo de conexión y usuario de Hidromotic.
-- **Botón de diagnóstico** para reiniciar el dispositivo.
+  punto de acceso del CHI, modo de conexión y usuario de Hidromotic. También se
+  muestran el programa activo, su zona actual y el tiempo restante.
+- **Botones de diagnóstico** para reiniciar el dispositivo o solicitar una
+  nueva sincronización sin reiniciarlo.
+- **Indicador de error Cloud** cuando el portal rechaza un cambio de
+  configuración.
 
 En la información del dispositivo también se muestran la versión de la
 integración, el modo de conexión y, para Cloud, el usuario de Hidromotic. El ID
@@ -80,6 +93,9 @@ Tené en cuenta que activar o desactivar una salida puede poner en marcha o
 detener equipos y el riego físico. Verificá la instalación y las condiciones de
 riego antes de automatizar esos controles. Usá el botón de reinicio únicamente
 cuando necesites reiniciar el CHI.
+
+Desde **Ajustes > Dispositivos y servicios > Hidromotic > Diagnóstico** podés
+descargar información técnica con las credenciales redactadas.
 
 ## Registros de depuración
 

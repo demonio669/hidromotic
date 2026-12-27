@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+import contextlib
 import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import aiohttp
@@ -26,6 +27,7 @@ from .const import (
     TANK_MEDIUM,
     TANK_SENSOR_FAIL,
 )
+from .models import HidromoticData, OutputData, PumpData
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,7 +77,9 @@ def normalize_mac_address(mac: Any) -> str | None:
         return None
 
     normalized = mac.strip().replace(":", "").replace("-", "").lower()
-    if len(normalized) != 12 or any(char not in "0123456789abcdef" for char in normalized):
+    if len(normalized) != 12 or any(
+        char not in "0123456789abcdef" for char in normalized
+    ):
         return None
     return normalized
 
@@ -86,10 +90,7 @@ def normalize_device_identifier(device_id: Any) -> str | None:
         return None
 
     parts = device_id.strip().split("/")
-    if (
-        len(parts) != 2
-        or not all(part.isascii() and part.isalnum() for part in parts)
-    ):
+    if len(parts) != 2 or not all(part.isascii() and part.isalnum() for part in parts):
         return None
     return f"{parts[0]}_{parts[1]}".lower()
 
@@ -103,7 +104,13 @@ def _redact_sensitive_data(value: Any) -> Any:
                 if isinstance(key, str)
                 and any(
                     sensitive in key.lower()
-                    for sensitive in ("pass", "secret", "token", "credential", "api_key")
+                    for sensitive in (
+                        "pass",
+                        "secret",
+                        "token",
+                        "credential",
+                        "api_key",
+                    )
                 )
                 else _redact_sensitive_data(item)
             )
@@ -120,6 +127,7 @@ class HidromoticClient:
     RECONNECT_INTERVAL = 30
     connection_type = CONNECTION_TYPE_LOCAL
     account_username: str | None = None
+    authentication_failed = False
 
     def __init__(
         self,
@@ -131,12 +139,16 @@ class HidromoticClient:
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self._session = session
         self._owns_session = session is None
-        self._callbacks: list[Callable[[dict[str, Any]], None]] = []
+        self._callbacks: list[Callable[[HidromoticData], None]] = []
         self._connected = False
         self._should_reconnect = True
         self._reconnect_task: asyncio.Task[None] | None = None
         self._listener_task: asyncio.Task[None] | None = None
-        self._data: dict[str, Any] = {"c_msg": 0, "lluvia_bloqueado": False, "tareas": {}}
+        self._data: dict[str, Any] = {
+            "c_msg": 0,
+            "lluvia_bloqueado": False,
+            "tareas": {},
+        }
 
         self.data_ready = asyncio.Event()
         self.mac_ready = asyncio.Event()
@@ -151,12 +163,12 @@ class HidromoticClient:
         return self._connected
 
     @property
-    def data(self) -> dict[str, Any]:
+    def data(self) -> HidromoticData:
         """Retorna el diccionario estructurado con los datos del dispositivo."""
-        return self._data
+        return self._data  # type: ignore[return-value]
 
     def register_callback(
-        self, callback: Callable[[dict[str, Any]], None]
+        self, callback: Callable[[HidromoticData], None]
     ) -> Callable[[], None]:
         """Registra un callback para notificar cambios de estado a Home Assistant."""
         self._callbacks.append(callback)
@@ -197,16 +209,12 @@ class HidromoticClient:
 
         if self._reconnect_task:
             self._reconnect_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._reconnect_task
-            except asyncio.CancelledError:
-                pass
         if self._listener_task:
             self._listener_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._listener_task
-            except asyncio.CancelledError:
-                pass
         if self._ws:
             await self._ws.close()
             self._ws = None
@@ -315,15 +323,27 @@ class HidromoticClient:
         """Notify Home Assistant listeners that client data may have changed."""
         for callback in tuple(self._callbacks):
             try:
-                callback(self._data)
+                callback(self.data)
             except Exception as err:
                 _LOGGER.error("Error in callback: %s", err)
+
+    @staticmethod
+    def _validate_duration(duration_minutes: int) -> None:
+        """Validate a duration accepted by the CHI protocol."""
+        if (
+            not isinstance(duration_minutes, int)
+            or isinstance(duration_minutes, bool)
+            or not 0 <= duration_minutes <= 9999
+        ):
+            raise HomeAssistantError("La duración debe estar entre 0 y 9999 minutos")
 
     async def _process_text(self, data: str) -> None:
         """Procesa respuestas recibidas en formato JSON extrayendo información del sistema."""
         try:
             parsed = json.loads(data)
-            _LOGGER.debug("Protocol RX (JSON response): %s", _redact_sensitive_data(parsed))
+            _LOGGER.debug(
+                "Protocol RX (JSON response): %s", _redact_sensitive_data(parsed)
+            )
 
             if isinstance(parsed, dict):
                 result = parsed.get("result", parsed)
@@ -342,7 +362,9 @@ class HidromoticClient:
                     if isinstance(result.get("mg_version"), str):
                         self._data["mg_version"] = result["mg_version"]
                     active_slot = result.get("active_slot")
-                    if isinstance(active_slot, int) and not isinstance(active_slot, bool):
+                    if isinstance(active_slot, int) and not isinstance(
+                        active_slot, bool
+                    ):
                         self._data["active_slot"] = active_slot
 
                     ram = result.get("ram")
@@ -463,8 +485,7 @@ class HidromoticClient:
         minute = bcd_to_int(data[13])
         second = bcd_to_int(data[15])
         self._data["pic_fecha"] = (
-            f"{year:04d}-{month:02d}-{day:02d} "
-            f"{hour:02d}:{minute:02d}:{second:02d}"
+            f"{year:04d}-{month:02d}-{day:02d} {hour:02d}:{minute:02d}:{second:02d}"
         )
 
         self._data["zones"] = {}
@@ -572,7 +593,9 @@ class HidromoticClient:
                     is_ciclon = 0x61 <= tipo <= 0x6C
                     tipo_id = (tipo & 0x0F) - 1
                     if tipo_id < 0:
-                        _LOGGER.warning("Invalid output type 0x%02X in slot %d", tipo, slot_id)
+                        _LOGGER.warning(
+                            "Invalid output type 0x%02X in slot %d", tipo, slot_id
+                        )
                         continue
 
                     extra_size = 0
@@ -663,7 +686,9 @@ class HidromoticClient:
                             if extras
                             else 0,
                             "d_fin_de_tareas": extras[5] if extras else 0,
-                            "bomba_marcha_duracion": int.from_bytes(extras[6:8], "little")
+                            "bomba_marcha_duracion": int.from_bytes(
+                                extras[6:8], "little"
+                            )
                             if extras
                             else 0,
                             "proximo_ciclon": int.from_bytes(extras[8:10], "little")
@@ -694,13 +719,16 @@ class HidromoticClient:
                 zonas_duracion = {}
                 for zona_idx in range(max_riego_zonas):
                     offset = i + 15 + zona_idx * 2
-                    zonas_duracion[f"duracion_{zona_idx + 1}"] = (
-                        data[offset] | (data[offset + 1] << 8)
+                    zonas_duracion[f"duracion_{zona_idx + 1}"] = data[offset] | (
+                        data[offset + 1] << 8
                     )
                 self._data["riegos"][riego_id] = {
                     "id": riego_id,
                     "slot_id": riego_id,
                     "estado": data[i + 2],
+                    "active_zona": data[i + 3],
+                    "modo": data[i + 4],
+                    "duracion": int.from_bytes(data[i + 5 : i + 9], "little"),
                     "enabled": data[i + 10],
                     "label": riego_label,
                     "use_sensor_lluvia": data[i + 9],
@@ -743,13 +771,17 @@ class HidromoticClient:
             elif section == ord("u"):
                 if remaining < 4:
                     return truncated("u", i)
-                self._data["uart_reset_count"] = int.from_bytes(data[i + 2 : i + 4], "little")
+                self._data["uart_reset_count"] = int.from_bytes(
+                    data[i + 2 : i + 4], "little"
+                )
                 i += 4
 
             elif section == ord("c"):
                 if remaining < 3:
                     return truncated("c", i)
-                self._data["esp_reset_count"] = int.from_bytes(data[i + 1 : i + 3], "little")
+                self._data["esp_reset_count"] = int.from_bytes(
+                    data[i + 1 : i + 3], "little"
+                )
                 i += 3
 
             else:
@@ -777,7 +809,9 @@ class HidromoticClient:
     async def _parse_running_data(self, data: bytes) -> None:
         """Parsea actualizaciones parciales en tiempo real enviadas por la placa en la trama 'D'."""
         if "pic_version" not in self._data:
-            _LOGGER.debug("Ignoring running data received before the full configuration")
+            _LOGGER.debug(
+                "Ignoring running data received before the full configuration"
+            )
             return
 
         if len(data) < 6 or data[0] != ord("D"):
@@ -878,14 +912,23 @@ class HidromoticClient:
                     )
                 if output:
                     output["estado"] = estado
-                    if tipo_upper == OUTPUT_TYPE_ZONA and tipo_id in self._data["zones"]:
+                    if (
+                        tipo_upper == OUTPUT_TYPE_ZONA
+                        and tipo_id in self._data["zones"]
+                    ):
                         self._data["zones"][tipo_id]["estado"] = estado
                     elif tipo_upper == OUTPUT_TYPE_TANQUE and tank:
                         tank["estado"] = estado
                         tank["nivel"] = data[i + 3]
-                    elif tipo_upper == OUTPUT_TYPE_PISCINA and tipo_id in self._data["pools"]:
+                    elif (
+                        tipo_upper == OUTPUT_TYPE_PISCINA
+                        and tipo_id in self._data["pools"]
+                    ):
                         self._data["pools"][tipo_id]["estado"] = estado
-                    elif tipo_upper == OUTPUT_TYPE_MANGUERA and tipo_id in self._data["mangueras"]:
+                    elif (
+                        tipo_upper == OUTPUT_TYPE_MANGUERA
+                        and tipo_id in self._data["mangueras"]
+                    ):
                         self._data["mangueras"][tipo_id]["estado"] = estado
                     elif tipo_upper == OUTPUT_TYPE_CICLON and ciclon:
                         ciclon["estado"] = estado
@@ -930,14 +973,18 @@ class HidromoticClient:
                 if remaining < 4:
                     truncated("u", i)
                     return
-                self._data["uart_reset_count"] = int.from_bytes(data[i + 2 : i + 4], "little")
+                self._data["uart_reset_count"] = int.from_bytes(
+                    data[i + 2 : i + 4], "little"
+                )
                 i += 4
 
             elif section == ord("c"):
                 if remaining < 3:
                     truncated("c", i)
                     return
-                self._data["esp_reset_count"] = int.from_bytes(data[i + 1 : i + 3], "little")
+                self._data["esp_reset_count"] = int.from_bytes(
+                    data[i + 1 : i + 3], "little"
+                )
                 i += 3
 
             elif section == ord("k"):
@@ -949,12 +996,15 @@ class HidromoticClient:
             else:
                 i += 1
 
-    async def _set_output_state(self, entity_type: str, entity_id: int, on: bool) -> None:
+    async def _set_output_state(
+        self, entity_type: str, entity_id: int, on: bool
+    ) -> None:
         """Cambia el estado de una salida física especificando su tipo e id."""
         entity = self._data.get(entity_type, {}).get(entity_id)
         if not entity:
-            _LOGGER.warning("%s %d not found", entity_type.capitalize(), entity_id)
-            return
+            raise HomeAssistantError(
+                f"La salida {entity_type} {entity_id} ya no está disponible"
+            )
 
         slot_id = entity["slot_id"]
         state = 1 if on else 0
@@ -1002,63 +1052,67 @@ class HidromoticClient:
     async def set_riego_state(self, riego_id: int, on: bool) -> None:
         riego = self._data.get("riegos", {}).get(riego_id)
         if not riego:
-            return
+            raise HomeAssistantError(
+                f"El programa de riego {riego_id} no está disponible"
+            )
 
         slot_id = riego["slot_id"]
         state = 1 if on else 0
         command = f"#@H{int_to_hex(slot_id)}M{state};"
         await self._send_command(command)
 
-    # NUEVO MÉTODO: Modifica la duración en minutos de una salida dinámica (Pool, Zone, etc.)
-    async def set_output_duration(self, entity_type: str, entity_id: int, duration_minutes: int) -> None:
+    async def set_output_duration(
+        self, entity_type: str, entity_id: int, duration_minutes: int
+    ) -> None:
         """Cambia la duración en minutos de una salida dinámica enviando #@S{slot}D{minutos};#@+;"""
+        self._validate_duration(duration_minutes)
         entity = self._data.get(entity_type, {}).get(entity_id)
         if not entity:
-            _LOGGER.warning("%s %d no encontrado al cambiar duración", entity_type.capitalize(), entity_id)
-            return
+            raise HomeAssistantError(
+                f"La salida {entity_type} {entity_id} ya no está disponible"
+            )
 
         slot_id = entity["slot_id"]
         command = f"#@S{int_to_hex(slot_id)}D{duration_minutes};#@+;"
         await self._send_command(command)
 
         entity["duracion"] = duration_minutes
-        for callback in self._callbacks:
-            try:
-                callback(self._data)
-            except Exception as err:
-                _LOGGER.error("Error en callback al cambiar duración: %s", err)
+        self._notify_callbacks()
 
-    # NUEVO MÉTODO: Modifica la duración en minutos de una zona en un programa de Riego
-    async def set_riego_zona_duration(self, riego_id: int, zona_idx: int, duration_minutes: int) -> None:
+    async def set_riego_zona_duration(
+        self, riego_id: int, zona_idx: int, duration_minutes: int
+    ) -> None:
         """Cambia la duración en minutos de una zona en un programa de Riego enviando #@H{slot}Z{zona}D{minutos};#@+;"""
+        self._validate_duration(duration_minutes)
+        if (
+            not isinstance(zona_idx, int)
+            or isinstance(zona_idx, bool)
+            or not 0 <= zona_idx < 12
+        ):
+            raise HomeAssistantError("El índice de zona no es válido")
         riego = self._data.get("riegos", {}).get(riego_id)
         if not riego:
-            _LOGGER.warning("Riego %d no encontrado al cambiar duración", riego_id)
-            return
+            raise HomeAssistantError(
+                f"El programa de riego {riego_id} no está disponible"
+            )
 
         slot_id = riego["slot_id"]
-        command = f"#@H{int_to_hex(slot_id)}Z{int_to_hex(zona_idx)}D{duration_minutes};#@+;"
+        command = (
+            f"#@H{int_to_hex(slot_id)}Z{int_to_hex(zona_idx)}D{duration_minutes};#@+;"
+        )
         await self._send_command(command)
 
         if "zonas" in riego:
             riego["zonas"][f"duracion_{zona_idx + 1}"] = duration_minutes
 
-        for callback in self._callbacks:
-            try:
-                callback(self._data)
-            except Exception as err:
-                _LOGGER.error("Error en callback al cambiar duración de riego: %s", err)
+        self._notify_callbacks()
 
     async def set_auto_riego(self, on: bool) -> None:
         state = 1 if on else 0
         command = f"#@RA{state};#@+;"
         await self._send_command(command)
         self._data["auto_riego"] = on
-        for callback in self._callbacks:
-            try:
-                callback(self._data)
-            except Exception as err:
-                _LOGGER.error("Error in callback: %s", err)
+        self._notify_callbacks()
 
     async def reboot_device(self) -> None:
         """Envía el comando de reinicio a la placa CHI Smart."""
@@ -1069,26 +1123,26 @@ class HidromoticClient:
     async def refresh(self) -> None:
         await self._send_command("#@C;")
 
-    def get_zones(self) -> dict[int, dict[str, Any]]:
-        return self._data.get("zones", {})
+    def get_zones(self) -> dict[int, OutputData]:
+        return self._data.get("zones", {})  # type: ignore[return-value]
 
-    def get_tanks(self) -> dict[int, dict[str, Any]]:
-        return self._data.get("tanks", {})
+    def get_tanks(self) -> dict[int, OutputData]:
+        return self._data.get("tanks", {})  # type: ignore[return-value]
 
-    def get_pools(self) -> dict[int, dict[str, Any]]:
-        return self._data.get("pools", {})
+    def get_pools(self) -> dict[int, OutputData]:
+        return self._data.get("pools", {})  # type: ignore[return-value]
 
-    def get_mangueras(self) -> dict[int, dict[str, Any]]:
-        return self._data.get("mangueras", {})
+    def get_mangueras(self) -> dict[int, OutputData]:
+        return self._data.get("mangueras", {})  # type: ignore[return-value]
 
-    def get_riegos(self) -> dict[int, dict[str, Any]]:
-        return self._data.get("riegos", {})
+    def get_riegos(self) -> dict[int, OutputData]:
+        return self._data.get("riegos", {})  # type: ignore[return-value]
 
-    def get_ciclon(self) -> dict[int, dict[str, Any]]:
-        return self._data.get("ciclon", {})
+    def get_ciclon(self) -> dict[int, OutputData]:
+        return self._data.get("ciclon", {})  # type: ignore[return-value]
 
-    def get_pump(self) -> dict[str, Any]:
-        return self._data.get("pump", {})
+    def get_pump(self) -> PumpData:
+        return self._data.get("pump", {})  # type: ignore[return-value]
 
     def is_auto_riego_on(self) -> bool:
         return self._data.get("auto_riego", False)

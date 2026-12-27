@@ -1,10 +1,10 @@
 """Tests for the Hidromotic account-cloud transport."""
 
 import asyncio
-from copy import deepcopy
-from http.cookies import SimpleCookie
 import json
 import unittest
+from copy import deepcopy
+from http.cookies import SimpleCookie
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
@@ -21,7 +21,7 @@ class FakeResponse:
         self.headers = {"Location": "/"}
         self.cookies = SimpleCookie()
 
-    async def __aenter__(self) -> "FakeResponse":
+    async def __aenter__(self) -> FakeResponse:
         return self
 
     async def __aexit__(self, *args: object) -> None:
@@ -34,7 +34,7 @@ class BlockingWebSocket:
         self._closed_event = asyncio.Event()
         self.send_str = AsyncMock()
 
-    def __aiter__(self) -> "BlockingWebSocket":
+    def __aiter__(self) -> BlockingWebSocket:
         return self
 
     async def __anext__(self) -> None:
@@ -64,18 +64,37 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
                 "bomba": {"estado": 0, "marcha_min": 123},
                 "salidas": [
                     {"tipo": 0, "estado": 0},
-                    {"tipo": 0x41, "bomba": 1, "duracion": 64,
-                     "estado": 0, "desc": "Zona de prueba"},
+                    {
+                        "tipo": 0x41,
+                        "bomba": 1,
+                        "duracion": 64,
+                        "estado": 0,
+                        "desc": "Zona de prueba",
+                    },
                     {"tipo": 0x22, "bomba": 1, "duracion": 30, "estado": 7},
-                    {"tipo": 0x21, "bomba": 1, "duracion": 8, "estado": 0,
-                     "tanque": {"modo": 1, "nivel": 0, "tipo": 1}},
+                    {
+                        "tipo": 0x21,
+                        "bomba": 1,
+                        "duracion": 8,
+                        "estado": 0,
+                        "tanque": {"modo": 1, "nivel": 0, "tipo": 1},
+                    },
                     {"tipo": 0x11, "estado": 0},
                     {"tipo": 0x51, "duracion": 25, "estado": 0},
                 ],
                 "horarios": [
-                    {"i": 0, "estado": 0, "habilitado": 1, "accesorios": 1,
-                     "zona_activa": 0, "duracion": 279, "zonas_min": [69, 70],
-                     "hora": "20:00", "paridad": 0, "dias": 127},
+                    {
+                        "i": 0,
+                        "estado": 0,
+                        "habilitado": 1,
+                        "accesorios": 1,
+                        "zona_activa": 0,
+                        "duracion": 279,
+                        "zonas_min": [69, 70],
+                        "hora": "20:00",
+                        "paridad": 0,
+                        "dias": 127,
+                    },
                 ],
                 "riego": {"modo": 1, "horario_activo": 0, "lluvia": 0},
                 "bateria": 97,
@@ -93,16 +112,29 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
         }
 
     async def snapshot(self, seq: int = 14, **envelope: object) -> None:
-        await self.client._process_text(json.dumps({
-            "product": "chi", "device": "ABC123", "kind": "state",
-            "data": {"seq": seq, "state": deepcopy(self.state)}, **envelope,
-        }))
+        await self.client._process_text(
+            json.dumps(
+                {
+                    "product": "chi",
+                    "device": "ABC123",
+                    "kind": "state",
+                    "data": {"seq": seq, "state": deepcopy(self.state)},
+                    **envelope,
+                }
+            )
+        )
 
     async def patch(self, seq: int, ops: list[dict]) -> None:
-        await self.client._process_text(json.dumps({
-            "product": "chi", "device": "ABC123", "kind": "patch",
-            "data": {"seq": seq, "ops": ops},
-        }))
+        await self.client._process_text(
+            json.dumps(
+                {
+                    "product": "chi",
+                    "device": "ABC123",
+                    "kind": "patch",
+                    "data": {"seq": seq, "ops": ops},
+                }
+            )
+        )
 
     async def test_connect_logs_in_and_requests_cloud_protocol_data(self) -> None:
         response = FakeResponse()
@@ -138,8 +170,12 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_login_rejects_response_without_success_redirect(self) -> None:
         for status, location in (
-            (200, "/"), (401, "/"), (403, "/"), (500, "/"),
-            (303, "/login"), (303, None),
+            (200, "/"),
+            (401, "/"),
+            (403, "/"),
+            (500, "/"),
+            (303, "/login"),
+            (303, None),
         ):
             with self.subTest(status=status, location=location):
                 response = FakeResponse()
@@ -167,8 +203,36 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             [json.loads(call.args[0]) for call in websocket.send_str.await_args_list],
-            [{"product": "chi", "device": "ABC123", "cmd": command}
-             for command in ["#@S1M1;", "#@RA0;#@+;", {"accion": "reiniciar_wifi"}]],
+            [
+                {"product": "chi", "device": "ABC123", "cmd": "#@S1M1;"},
+                {
+                    "product": "chi",
+                    "device": "ABC123",
+                    "cmd": {
+                        "config": {
+                            "riego": {
+                                "auto": False,
+                                "horarios": [
+                                    {
+                                        "i": 0,
+                                        "habilitado": True,
+                                        "hora": "20:00",
+                                        "paridad": 0,
+                                        "dias": 127,
+                                        "lluvia": True,
+                                        "zonas_min": [69, 70],
+                                    }
+                                ],
+                            }
+                        }
+                    },
+                },
+                {
+                    "product": "chi",
+                    "device": "ABC123",
+                    "cmd": {"accion": "reiniciar_wifi"},
+                },
+            ],
         )
 
     async def test_login_forwards_response_cookies_with_a_shared_session(self) -> None:
@@ -227,14 +291,17 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
         await self.snapshot()
         callback = MagicMock()
         self.client.register_callback(callback)
-        await self.patch(15, [
-            {"p": ["pic", "salidas", 1, "estado"], "v": 1},
-            {"p": ["pic", "salidas", 1, "desc"], "d": True},
-            {"p": ["pic", "salidas", 3, "tanque", "nivel"], "v": 1},
-            {"p": ["pic", "riego", "lluvia"], "v": 1},
-            {"p": ["pic", "fecha"], "v": "2026-11-05 19:10:10"},
-            {"p": ["esp", "wifi", "sta", "rssi"], "v": -70},
-        ])
+        await self.patch(
+            15,
+            [
+                {"p": ["pic", "salidas", 1, "estado"], "v": 1},
+                {"p": ["pic", "salidas", 1, "desc"], "d": True},
+                {"p": ["pic", "salidas", 3, "tanque", "nivel"], "v": 1},
+                {"p": ["pic", "riego", "lluvia"], "v": 1},
+                {"p": ["pic", "fecha"], "v": "2026-11-05 19:10:10"},
+                {"p": ["esp", "wifi", "sta", "rssi"], "v": -70},
+            ],
+        )
         self.assertEqual(self.client.data["zones"][0]["estado"], 1)
         self.assertEqual(self.client.data["zones"][0]["label"], "Zona 1")
         self.assertEqual(self.client.data["tanks"][0]["nivel"], 1)
@@ -243,10 +310,13 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.data["wifi_signal"], 60)
         callback.assert_called_once()
 
-        await self.patch(16, [
-            {"p": ["pic", "salidas", 1], "v": {"tipo": 0, "estado": 0}},
-            {"p": ["esp", "wifi", "sta", "ssid"], "d": True},
-        ])
+        await self.patch(
+            16,
+            [
+                {"p": ["pic", "salidas", 1], "v": {"tipo": 0, "estado": 0}},
+                {"p": ["esp", "wifi", "sta", "ssid"], "d": True},
+            ],
+        )
         self.assertEqual(self.client.data["zones"], {})
         self.assertNotIn("wifi_ssid", self.client.data)
 
@@ -268,7 +338,9 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
         await self.snapshot(seq=17)
         self.assertTrue(self.client.data_ready.is_set())
 
-    async def test_duplicate_patches_are_ignored_and_early_patches_are_queued(self) -> None:
+    async def test_duplicate_patches_are_ignored_and_early_patches_are_queued(
+        self,
+    ) -> None:
         await self.patch(15, [{"p": ["pic", "salidas", 1, "estado"], "v": 1}])
         await self.snapshot()
         self.assertEqual(self.client.data["zones"][0]["estado"], 1)
@@ -286,7 +358,7 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_offline_and_controller_faults_clear_availability(self) -> None:
         for field in ("online", "sin_respuesta", "pic_falla", "error_formato"):
             with self.subTest(field=field):
-                self.state[field] = False if field == "online" else True
+                self.state[field] = field != "online"
                 await self.snapshot()
                 self.assertFalse(self.client.data_ready.is_set())
                 self.state.pop(field)
@@ -314,7 +386,9 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_configuration_commands_preserve_unmodified_fields(self) -> None:
         await self.snapshot()
         self.client._ws = BlockingWebSocket()
-        with patch("custom_components.hidromotic.client.asyncio.sleep", new=AsyncMock()):
+        with patch(
+            "custom_components.hidromotic.client.asyncio.sleep", new=AsyncMock()
+        ):
             await self.client.set_tank_mode(0, False)
             await self.client.set_output_duration("pools", 0, 20)
             await self.client.set_riego_zona_duration(0, 0, 15)
@@ -330,11 +404,27 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pool_config[1]["duracion"], 64)
         self.assertEqual(pool_config[1]["desc"], "Zona de prueba")
         self.assertTrue(pool_config[1]["bomba"])
-        self.assertEqual(commands[2], {"config": {"riego": {
-            "auto": True,
-            "horarios": [{"i": 0, "habilitado": True, "hora": "20:00", "paridad": 0,
-                          "dias": 127, "lluvia": True, "zonas_min": [15, 70]}],
-        }}})
+        self.assertEqual(
+            commands[2],
+            {
+                "config": {
+                    "riego": {
+                        "auto": True,
+                        "horarios": [
+                            {
+                                "i": 0,
+                                "habilitado": True,
+                                "hora": "20:00",
+                                "paridad": 0,
+                                "dias": 127,
+                                "lluvia": True,
+                                "zonas_min": [15, 70],
+                            }
+                        ],
+                    }
+                }
+            },
+        )
 
     async def test_existing_entry_selects_only_its_registered_device(self) -> None:
         self.client = HidromoticCloudClient(
@@ -348,11 +438,16 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_patch_requests_resync_without_partial_updates(self) -> None:
         await self.snapshot()
         self.client._ws = BlockingWebSocket()
-        with self.assertLogs("custom_components.hidromotic.cloud_client", level="WARNING"):
-            await self.patch(15, [
-                {"p": ["pic", "salidas", 1, "estado"], "v": 1},
-                {"p": ["pic", "salidas", -1], "v": {}},
-            ])
+        with self.assertLogs(
+            "custom_components.hidromotic.cloud_client", level="WARNING"
+        ):
+            await self.patch(
+                15,
+                [
+                    {"p": ["pic", "salidas", 1, "estado"], "v": 1},
+                    {"p": ["pic", "salidas", -1], "v": {}},
+                ],
+            )
         self.assertEqual(self.client.data["zones"][0]["estado"], 0)
         self.assertFalse(self.client.data_ready.is_set())
         self.assertTrue(json.loads(self.client._ws.send_str.call_args.args[0])["sync"])
@@ -364,14 +459,21 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
                 original = self.state["pic"][field]
                 self.state["pic"][field] = "invalid"
                 with (
-                    self.assertLogs("custom_components.hidromotic.cloud_client", level="WARNING"),
-                    patch("custom_components.hidromotic.client.asyncio.sleep", new=AsyncMock()),
+                    self.assertLogs(
+                        "custom_components.hidromotic.cloud_client", level="WARNING"
+                    ),
+                    patch(
+                        "custom_components.hidromotic.client.asyncio.sleep",
+                        new=AsyncMock(),
+                    ),
                 ):
                     await self.snapshot()
                 self.assertFalse(self.client.data_ready.is_set())
                 self.state["pic"][field] = original
 
-    async def test_duplicate_queued_patches_do_not_prevent_snapshot_publication(self) -> None:
+    async def test_duplicate_queued_patches_do_not_prevent_snapshot_publication(
+        self,
+    ) -> None:
         for _ in range(2):
             await self.patch(15, [{"p": ["pic", "salidas", 1, "estado"], "v": 1}])
         await self.patch(16, [{"p": ["pic", "riego", "lluvia"], "v": 1}])
@@ -382,25 +484,42 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_gateway_configuration_errors_are_logged(self) -> None:
         self.state["config_estado"] = {"estado": "error", "detalle": "test rejection"}
-        with self.assertLogs("custom_components.hidromotic.cloud_client", level="ERROR") as logs:
+        with self.assertLogs(
+            "custom_components.hidromotic.cloud_client", level="ERROR"
+        ) as logs:
             await self.snapshot()
         self.assertIn("test rejection", "\n".join(logs.output))
+        self.assertEqual(self.client.data["config_error"]["detalle"], "test rejection")
 
-    async def test_structured_schedule_change_keeps_optimistic_auto_setting(self) -> None:
+    async def test_structured_schedule_change_keeps_optimistic_auto_setting(
+        self,
+    ) -> None:
         await self.snapshot()
         self.client._ws = BlockingWebSocket()
-        with patch("custom_components.hidromotic.client.asyncio.sleep", new=AsyncMock()):
+        with patch(
+            "custom_components.hidromotic.client.asyncio.sleep", new=AsyncMock()
+        ):
             await self.client.set_auto_riego(False)
             await self.client.set_riego_zona_duration(0, 0, 15)
+            await self.client.set_auto_riego(True)
         command = json.loads(self.client._ws.send_str.call_args.args[0])["cmd"]
-        self.assertFalse(command["config"]["riego"]["auto"])
+        self.assertTrue(command["config"]["riego"]["auto"])
+        self.assertEqual(
+            command["config"]["riego"]["horarios"][0]["zonas_min"],
+            [15, 70],
+        )
 
-    async def test_patch_can_replace_root_create_paths_and_delete_array_slots(self) -> None:
+    async def test_patch_can_replace_root_create_paths_and_delete_array_slots(
+        self,
+    ) -> None:
         await self.snapshot()
-        await self.patch(15, [
-            {"p": ["new", "list", 0, "value"], "v": 1},
-            {"p": ["pic", "salidas", 1], "d": True},
-        ])
+        await self.patch(
+            15,
+            [
+                {"p": ["new", "list", 0, "value"], "v": 1},
+                {"p": ["pic", "salidas", 1], "d": True},
+            ],
+        )
         self.assertEqual(self.client._state["new"]["list"][0]["value"], 1)
         self.assertEqual(self.client.data["zones"], {})
         self.assertEqual(self.client.data["pools"][0]["slot_id"], 5)
@@ -410,13 +529,20 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.data["zones"][0]["slot_id"], 1)
 
     async def test_ciclon_and_task_fields_are_translated(self) -> None:
-        self.state["pic"]["salidas"].append({
-            "tipo": 0x61, "estado": 1, "ciclon": {
-                "modo_ante_tareas": 1, "d_ante_tareas_s": 20,
-                "modo_fin_de_tareas": 0, "d_fin_de_tareas_s": 5,
-                "modo_tiempo": 1, "bomba_marcha_duracion_min": 60,
-            },
-        })
+        self.state["pic"]["salidas"].append(
+            {
+                "tipo": 0x61,
+                "estado": 1,
+                "ciclon": {
+                    "modo_ante_tareas": 1,
+                    "d_ante_tareas_s": 20,
+                    "modo_fin_de_tareas": 0,
+                    "d_fin_de_tareas_s": 5,
+                    "modo_tiempo": 1,
+                    "bomba_marcha_duracion_min": 60,
+                },
+            }
+        )
         self.state["pic"]["tareas"] = [
             {"tipo": 0x41, "modulo": "Z1", "modo": 0, "restante": 15},
         ]
@@ -425,7 +551,9 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.data["ciclon"][0]["bomba_marcha_duracion"], 60)
         self.assertEqual(self.client.data["tareas"][0]["duracion"], 15)
 
-    async def test_reconnect_discards_previous_sequence_but_keeps_device_selection(self) -> None:
+    async def test_reconnect_discards_previous_sequence_but_keeps_device_selection(
+        self,
+    ) -> None:
         await self.snapshot(seq=100)
         session = MagicMock()
         session.post.return_value = FakeResponse()
@@ -459,18 +587,29 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request.headers.get("Origin"), "https://hidromotic.com")
             ws = web.WebSocketResponse()
             await ws.prepare(request)
-            await ws.send_json({
-                "product": "chi", "device": "ABC123", "kind": "state",
-                "data": {"seq": 14, "state": self.state},
-            })
+            await ws.send_json(
+                {
+                    "product": "chi",
+                    "device": "ABC123",
+                    "kind": "state",
+                    "data": {"seq": 14, "state": self.state},
+                }
+            )
             async for message in ws:
                 received_commands.append(json.loads(message.data))
-                await ws.send_json({
-                    "product": "chi", "device": "ABC123", "kind": "patch",
-                    "data": {"seq": 15, "ops": [
-                        {"p": ["pic", "salidas", 1, "estado"], "v": 1},
-                    ]},
-                })
+                await ws.send_json(
+                    {
+                        "product": "chi",
+                        "device": "ABC123",
+                        "kind": "patch",
+                        "data": {
+                            "seq": 15,
+                            "ops": [
+                                {"p": ["pic", "salidas", 1, "estado"], "v": 1},
+                            ],
+                        },
+                    }
+                )
             return ws
 
         app = web.Application()
@@ -484,16 +623,22 @@ class HidromoticCloudClientTests(unittest.IsolatedAsyncioTestCase):
             client.LOGIN_URL = str(server.make_url("/login"))
             client.WEBSOCKET_URL = str(server.make_url("/ws"))
             client.register_callback(
-                lambda data: updated.set()
-                if data.get("zones", {}).get(0, {}).get("estado") == 1 else None
+                lambda data: (
+                    updated.set()
+                    if data.get("zones", {}).get(0, {}).get("estado") == 1
+                    else None
+                )
             )
             try:
                 self.assertTrue(await client.connect())
                 await asyncio.wait_for(client.data_ready.wait(), timeout=2)
                 await client.set_zone_state(0, True)
                 await asyncio.wait_for(updated.wait(), timeout=2)
-                self.assertEqual(received_commands, [
-                    {"product": "chi", "device": "ABC123", "cmd": "#@S1M1;"},
-                ])
+                self.assertEqual(
+                    received_commands,
+                    [
+                        {"product": "chi", "device": "ABC123", "cmd": "#@S1M1;"},
+                    ],
+                )
             finally:
                 await client.disconnect()

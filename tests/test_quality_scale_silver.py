@@ -33,7 +33,9 @@ class HidromoticSilverRequirementTests(unittest.TestCase):
         coordinator.async_update_listeners = MagicMock()
         coordinator.async_set_updated_data = MagicMock()
 
-        with self.assertLogs("custom_components.hidromotic.coordinator", "INFO") as logs:
+        with self.assertLogs(
+            "custom_components.hidromotic.coordinator", "INFO"
+        ) as logs:
             coordinator._on_data_update({})
             coordinator._on_data_update({})
 
@@ -44,7 +46,9 @@ class HidromoticSilverRequirementTests(unittest.TestCase):
 
         coordinator.client.connected = True
         coordinator.client.data_ready.set()
-        with self.assertLogs("custom_components.hidromotic.coordinator", "INFO") as logs:
+        with self.assertLogs(
+            "custom_components.hidromotic.coordinator", "INFO"
+        ) as logs:
             coordinator._on_data_update({"zones": {}})
 
         self.assertEqual(len(logs.records), 1)

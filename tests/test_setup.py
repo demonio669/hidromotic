@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from awesomeversion import AwesomeVersion
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
 from custom_components.hidromotic import async_setup_entry, async_unload_entry
 from custom_components.hidromotic.const import (
@@ -114,6 +114,27 @@ class HidromoticSetupTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ConfigEntryNotReady):
             await async_setup_entry(self.hass, self.entry)
         self.assertEqual(self.coordinator.async_shutdown.await_count, 2)
+
+    async def test_setup_entry_starts_reauth_for_rejected_cloud_login(
+        self,
+    ) -> None:
+        self.entry.data = {
+            "connection_type": "cloud",
+            "username": "account",
+            "password": "wrong",
+        }
+        self.client.authentication_failed = True
+        self.coordinator.async_setup.return_value = False
+
+        with (
+            patch(
+                "custom_components.hidromotic.HidromoticCloudClient",
+                return_value=self.client,
+            ),
+            self.assertRaises(ConfigEntryAuthFailed),
+        ):
+            await async_setup_entry(self.hass, self.entry)
+        self.coordinator.async_shutdown.assert_awaited_once()
 
     async def test_setup_entry_rejects_duplicate_device_id(self) -> None:
         self.entry.unique_id = "other-id"

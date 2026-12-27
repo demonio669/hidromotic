@@ -8,6 +8,7 @@ from custom_components.hidromotic.client import normalize_device_identifier
 from custom_components.hidromotic.config_flow import (
     CannotConnect,
     HidromoticConfigFlow,
+    InvalidAuth,
     validate_input,
 )
 from custom_components.hidromotic.const import (
@@ -20,9 +21,7 @@ from custom_components.hidromotic.const import (
 class HidromoticConfigFlowValidationTests(unittest.IsolatedAsyncioTestCase):
     async def test_device_identifier_is_normalized_and_validated(self) -> None:
         self.assertEqual(normalize_device_identifier("CHI/7096C4"), "chi_7096c4")
-        self.assertEqual(
-            normalize_device_identifier(" chi/C985AB "), "chi_c985ab"
-        )
+        self.assertEqual(normalize_device_identifier(" chi/C985AB "), "chi_c985ab")
         self.assertIsNone(normalize_device_identifier("CHI/"))
         self.assertIsNone(normalize_device_identifier("CHI/C9/5AB"))
         self.assertIsNone(normalize_device_identifier(None))
@@ -58,6 +57,34 @@ class HidromoticConfigFlowValidationTests(unittest.IsolatedAsyncioTestCase):
         )
         client.disconnect.assert_awaited_once()
 
+    async def test_validate_input_distinguishes_cloud_authentication_failure(
+        self,
+    ) -> None:
+        client = MagicMock()
+        client.connect = AsyncMock(return_value=False)
+        client.disconnect = AsyncMock()
+        client.authentication_failed = True
+
+        with (
+            patch(
+                "custom_components.hidromotic.config_flow.async_get_clientsession",
+                return_value=object(),
+            ),
+            patch(
+                "custom_components.hidromotic.config_flow.HidromoticCloudClient",
+                return_value=client,
+            ),
+            self.assertRaises(InvalidAuth),
+        ):
+            await validate_input(
+                MagicMock(),
+                {
+                    CONF_CONNECTION_TYPE: CONNECTION_TYPE_CLOUD,
+                    "username": "account",
+                    "password": "wrong",
+                },
+            )
+
     async def test_validate_input_rejects_missing_or_invalid_device_id(self) -> None:
         client = MagicMock()
         client.connect = AsyncMock(return_value=True)
@@ -77,9 +104,9 @@ class HidromoticConfigFlowValidationTests(unittest.IsolatedAsyncioTestCase):
                 "custom_components.hidromotic.config_flow.HidromoticClient",
                 return_value=client,
             ),
+            self.assertRaises(CannotConnect),
         ):
-            with self.assertRaises(CannotConnect):
-                await validate_input(MagicMock(), {"host": "chi.local"})
+            await validate_input(MagicMock(), {"host": "chi.local"})
 
         client.disconnect.assert_awaited_once()
 
@@ -97,9 +124,9 @@ class HidromoticConfigFlowValidationTests(unittest.IsolatedAsyncioTestCase):
                 "custom_components.hidromotic.config_flow.HidromoticClient",
                 return_value=client,
             ),
+            self.assertRaises(CannotConnect),
         ):
-            with self.assertRaises(CannotConnect):
-                await validate_input(MagicMock(), {"host": "chi.local"})
+            await validate_input(MagicMock(), {"host": "chi.local"})
 
         client.disconnect.assert_awaited_once()
 
@@ -124,9 +151,9 @@ class HidromoticConfigFlowValidationTests(unittest.IsolatedAsyncioTestCase):
                 "custom_components.hidromotic.config_flow.INITIAL_DATA_WAIT_SECONDS",
                 0.001,
             ),
+            self.assertRaises(CannotConnect),
         ):
-            with self.assertRaises(CannotConnect):
-                await validate_input(MagicMock(), {"host": "chi.local"})
+            await validate_input(MagicMock(), {"host": "chi.local"})
 
         client.disconnect.assert_awaited_once()
 
@@ -187,6 +214,65 @@ class HidromoticConfigFlowValidationTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
+    async def test_cloud_flow_prompts_when_account_has_multiple_devices(
+        self,
+    ) -> None:
+        flow = HidromoticConfigFlow()
+        flow.async_show_form = MagicMock(return_value={"type": "form"})
+
+        with patch(
+            "custom_components.hidromotic.config_flow.validate_input",
+            AsyncMock(
+                return_value={
+                    "title": "CHI Smart (Cloud)",
+                    "device_id": "chi_first",
+                    "device_ids": ["chi_first", "chi_second"],
+                }
+            ),
+        ):
+            result = await flow.async_step_cloud(
+                {"username": "account", "password": "secret"}
+            )
+
+        self.assertEqual(result, {"type": "form"})
+        self.assertEqual(flow._pending_cloud_device_ids, ["chi_first", "chi_second"])
+        self.assertEqual(
+            flow.async_show_form.call_args.kwargs["step_id"],
+            "select_cloud_device",
+        )
+
+    async def test_reauth_updates_cloud_credentials(self) -> None:
+        flow = HidromoticConfigFlow()
+        entry = MagicMock(
+            unique_id="chi_7096c4",
+            data={
+                CONF_CONNECTION_TYPE: CONNECTION_TYPE_CLOUD,
+                "username": "account",
+                "password": "old",
+            },
+        )
+        flow._get_reauth_entry = MagicMock(return_value=entry)
+        flow.async_update_reload_and_abort = MagicMock(return_value={"type": "abort"})
+
+        with patch(
+            "custom_components.hidromotic.config_flow.validate_input",
+            AsyncMock(return_value={"device_id": "chi_7096c4"}),
+        ) as validate:
+            result = await flow.async_step_reauth_confirm(
+                {"username": "account", "password": "new"}
+            )
+
+        self.assertEqual(result, {"type": "abort"})
+        validate.assert_awaited_once_with(
+            flow.hass,
+            {
+                CONF_CONNECTION_TYPE: CONNECTION_TYPE_CLOUD,
+                "username": "account",
+                "password": "new",
+            },
+            "chi_7096c4",
+        )
+
     async def test_user_flow_routes_to_selected_connection_method(self) -> None:
         flow = HidromoticConfigFlow()
         flow.async_step_cloud = AsyncMock(return_value={"type": "form"})
@@ -220,9 +306,7 @@ class HidromoticConfigFlowValidationTests(unittest.IsolatedAsyncioTestCase):
         entry = MagicMock()
         entry.unique_id = "chi_7096c4"
         flow._get_reconfigure_entry = MagicMock(return_value=entry)
-        flow.async_update_reload_and_abort = MagicMock(
-            return_value={"type": "abort"}
-        )
+        flow.async_update_reload_and_abort = MagicMock(return_value={"type": "abort"})
 
         with patch(
             "custom_components.hidromotic.config_flow.validate_input",
@@ -232,12 +316,21 @@ class HidromoticConfigFlowValidationTests(unittest.IsolatedAsyncioTestCase):
                     "device_id": "chi_7096c4",
                 }
             ),
-        ):
+        ) as validate:
             result = await flow.async_step_reconfigure_cloud(
                 {"username": "account", "password": "new-secret"}
             )
 
         self.assertEqual(result, {"type": "abort"})
+        validate.assert_awaited_once_with(
+            flow.hass,
+            {
+                CONF_CONNECTION_TYPE: CONNECTION_TYPE_CLOUD,
+                "username": "account",
+                "password": "new-secret",
+            },
+            "chi_7096c4",
+        )
         flow.async_update_reload_and_abort.assert_called_once_with(
             entry,
             data={
@@ -270,7 +363,9 @@ class HidromoticConfigFlowValidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["errors"], {"base": "different_device"})
         flow.async_update_reload_and_abort.assert_not_called()
 
-    async def test_cloud_validation_uses_account_client_and_persists_identity(self) -> None:
+    async def test_cloud_validation_uses_account_client_and_persists_identity(
+        self,
+    ) -> None:
         client = MagicMock()
         client.connect = AsyncMock(return_value=True)
         client.disconnect = AsyncMock()

@@ -32,7 +32,9 @@ class HidromoticCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.client.register_callback.assert_called_once_with(
             self.coordinator._on_data_update
         )
-        self.coordinator.async_set_updated_data.assert_called_once_with(self.client.data)
+        self.coordinator.async_set_updated_data.assert_called_once_with(
+            self.client.data
+        )
 
     async def test_setup_returns_false_on_connection_failure_and_timeout(self) -> None:
         self.client.connect.return_value = False
@@ -85,7 +87,15 @@ class HidromoticCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         await self.coordinator.async_refresh_data()
         self.client.refresh.assert_awaited_once()
 
-        for name in ("zones", "tanks", "pools", "mangueras", "riegos", "ciclon", "pump"):
+        for name in (
+            "zones",
+            "tanks",
+            "pools",
+            "mangueras",
+            "riegos",
+            "ciclon",
+            "pump",
+        ):
             method = getattr(self.client, f"get_{name}")
             method.return_value = {name: {}}
             self.assertEqual(getattr(self.coordinator, f"get_{name}")(), {name: {}})

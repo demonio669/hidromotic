@@ -26,6 +26,14 @@ STATE_PAUSED = 4
 STATE_WAITING = 5
 STATE_DISABLED = 7  # Disconnected/disabled
 
+OUTPUT_STATE_NAMES = {
+    STATE_OFF: "off",
+    STATE_ON: "on",
+    STATE_PAUSED: "paused",
+    STATE_WAITING: "waiting",
+    STATE_DISABLED: "disabled",
+}
+
 # Tank levels (nivel)
 TANK_FULL = 0
 TANK_EMPTY = 1

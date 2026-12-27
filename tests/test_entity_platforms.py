@@ -61,9 +61,15 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         for name, value in collections.items():
             getattr(self.coordinator, f"get_{name}").return_value = value
 
-        zone = switch.HidromoticZoneSwitch(self.coordinator, self.entry, 0, collections["zones"][0])
-        tank = switch.HidromoticTankSwitch(self.coordinator, self.entry, 0, collections["tanks"][0])
-        pool = switch.HidromoticPoolSwitch(self.coordinator, self.entry, 0, collections["pools"][0])
+        zone = switch.HidromoticZoneSwitch(
+            self.coordinator, self.entry, 0, collections["zones"][0]
+        )
+        tank = switch.HidromoticTankSwitch(
+            self.coordinator, self.entry, 0, collections["tanks"][0]
+        )
+        pool = switch.HidromoticPoolSwitch(
+            self.coordinator, self.entry, 0, collections["pools"][0]
+        )
         hose = switch.HidromoticMangueraSwitch(
             self.coordinator, self.entry, 0, collections["mangueras"][0]
         )
@@ -81,7 +87,10 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tank.extra_state_attributes["level"], "full")
         self.assertEqual(tank.extra_state_attributes["mode"], "manual")
         self.assertEqual(pool.extra_state_attributes["duration_minutes"], 30)
-        self.assertEqual(hose.extra_state_attributes, {"slot_id": 4})
+        self.assertEqual(
+            hose.extra_state_attributes,
+            {"slot_id": 4, "controller_state": "off"},
+        )
         self.assertEqual(cyclone.extra_state_attributes["proximo_ciclon_seg"], 90)
         self.assertFalse(irrigation.is_on)
         self.assertTrue(automatic.is_on)
@@ -134,7 +143,9 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
 
-    async def test_tank_duration_number_reads_writes_and_tracks_availability(self) -> None:
+    async def test_tank_duration_number_reads_writes_and_tracks_availability(
+        self,
+    ) -> None:
         tank = {"slot_id": 3, "estado": 0, "duracion": 45}
         self.coordinator.get_tanks.return_value = {0: tank}
         entity = number.HidromoticTankDurationNumber(
@@ -162,9 +173,7 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
             "label": "Cisterna",
         }
         self.coordinator.get_tanks.return_value = {0: tank}
-        entity = select.HidromoticTankModeSelect(
-            self.coordinator, self.entry, 0, tank
-        )
+        entity = select.HidromoticTankModeSelect(self.coordinator, self.entry, 0, tank)
 
         self.assertEqual(entity.options, ["Manual", "Automático"])
         self.assertEqual(entity.current_option, "Automático")
@@ -188,8 +197,12 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         }
         data = self.coordinator.get_tanks.return_value[0]
         level = sensor.HidromoticTankLevelSensor(self.coordinator, self.entry, 0, data)
-        empty = sensor.HidromoticTankEmptyStateSensor(self.coordinator, self.entry, 0, data)
-        full = sensor.HidromoticTankFullStateSensor(self.coordinator, self.entry, 0, data)
+        empty = sensor.HidromoticTankEmptyStateSensor(
+            self.coordinator, self.entry, 0, data
+        )
+        full = sensor.HidromoticTankFullStateSensor(
+            self.coordinator, self.entry, 0, data
+        )
         tank_binary = binary_sensor.HidromoticTankBaseBinarySensor(
             self.coordinator, self.entry, 0, data, "empty", "Vacío"
         )
@@ -197,7 +210,7 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(level.available)
         self.assertEqual(level.native_value, "full")
         self.assertTrue(empty.available)
-        self.assertEqual(empty.native_value, "Lleno")
+        self.assertEqual(empty.native_value, "No vacío")
         self.assertEqual(full.native_value, "Lleno")
         self.assertTrue(tank_binary.available)
 
@@ -205,11 +218,11 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.client.get_tank_level.return_value = "empty"
         self.assertEqual(level.native_value, "empty")
         self.assertEqual(empty.native_value, "Vacío")
-        self.assertEqual(full.native_value, "Vacío")
+        self.assertEqual(full.native_value, "No lleno")
 
         data["nivel"] = 4
-        self.assertEqual(empty.native_value, "Lleno")
-        self.assertEqual(full.native_value, "Vacío")
+        self.assertEqual(empty.native_value, "No vacío")
+        self.assertEqual(full.native_value, "No lleno")
 
         data["estado"] = 7
         self.assertFalse(level.available)
@@ -233,21 +246,15 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.client.account_username = None
         self.coordinator.client.data["device_id"] = "CHI/7096C4"
 
-        local_mode = sensor.HidromoticConnectionModeSensor(
-            self.coordinator, self.entry
-        )
+        local_mode = sensor.HidromoticConnectionModeSensor(self.coordinator, self.entry)
         self.assertEqual(local_mode.native_value, "Local")
         self.assertEqual(local_mode.device_info.get("sw_version"), "1.0.54")
         self.assertEqual(local_mode.device_info.get("model_id"), "Local")
-        self.assertEqual(
-            local_mode.device_info.get("serial_number"), "CHI/7096C4"
-        )
+        self.assertEqual(local_mode.device_info.get("serial_number"), "CHI/7096C4")
 
         self.coordinator.client.connection_type = "cloud"
         self.coordinator.client.account_username = "my-account"
-        cloud_mode = sensor.HidromoticConnectionModeSensor(
-            self.coordinator, self.entry
-        )
+        cloud_mode = sensor.HidromoticConnectionModeSensor(self.coordinator, self.entry)
         username = sensor.HidromoticCloudUsernameSensor(self.coordinator, self.entry)
 
         self.assertEqual(cloud_mode.native_value, "Cloud")
@@ -256,9 +263,7 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
             cloud_mode.device_info.get("model_id"),
             "Cloud - usuario: my-account",
         )
-        self.assertEqual(
-            cloud_mode.device_info.get("serial_number"), "CHI/7096C4"
-        )
+        self.assertEqual(cloud_mode.device_info.get("serial_number"), "CHI/7096C4")
 
     async def test_diagnostic_sensors_expose_values_and_defaults(self) -> None:
         self.coordinator.client.data = {
@@ -395,6 +400,44 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
 
         self.coordinator.client.reboot_device.assert_awaited_once()
 
+    async def test_refresh_button_requests_new_snapshot(self) -> None:
+        self.coordinator.async_refresh_data = AsyncMock()
+        entity = button.HidromoticRefreshButton(self.coordinator, self.entry)
+
+        await entity.async_press()
+
+        self.coordinator.async_refresh_data.assert_awaited_once()
+
+    async def test_schedule_entities_report_and_update_runtime_data(self) -> None:
+        schedule = {
+            "estado": 1,
+            "label": "Mañana",
+            "active_zona": 1,
+            "duracion": 120,
+            "zonas": {"duracion_1": 10, "duracion_2": 20},
+        }
+        self.coordinator.get_riegos.return_value = {0: schedule}
+        self.coordinator.client.data["active_horario"] = 0
+        self.coordinator.async_set_riego_zone_duration = AsyncMock()
+
+        duration = number.HidromoticScheduleZoneDurationNumber(
+            self.coordinator, self.entry, 0, 1, schedule
+        )
+        active = sensor.HidromoticActiveScheduleSensor(self.coordinator, self.entry)
+        active_zone = sensor.HidromoticActiveZoneSensor(self.coordinator, self.entry)
+        remaining = sensor.HidromoticScheduleRemainingSensor(
+            self.coordinator, self.entry, 0, schedule
+        )
+
+        self.assertEqual(duration.native_value, 20)
+        await duration.async_set_native_value(25)
+        self.coordinator.async_set_riego_zone_duration.assert_awaited_once_with(
+            0, 1, 25
+        )
+        self.assertEqual(active.native_value, "Mañana")
+        self.assertEqual(active_zone.native_value, "Zona 2")
+        self.assertEqual(remaining.native_value, 120)
+
     async def test_binary_sensor_setup_adds_physical_inputs(self) -> None:
         self.coordinator.get_tanks.return_value = {0: {"nivel": 1}}
         self.coordinator.client.data["inputs"] = {
@@ -404,7 +447,7 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         add_entities = MagicMock()
         await binary_sensor.async_setup_entry(MagicMock(), self.entry, add_entities)
 
-        self.assertEqual(len(add_entities.call_args_list[0].args[0]), 2)
+        self.assertEqual(len(add_entities.call_args_list[0].args[0]), 3)
         self.assertEqual(len(add_entities.call_args_list[1].args[0]), 1)
         listener = self.coordinator.async_add_listener.call_args.args[0]
         listener()
@@ -463,8 +506,12 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
         ):
             await number.async_setup_entry(MagicMock(), self.entry, add_numbers)
             await select.async_setup_entry(MagicMock(), self.entry, add_selects)
-            number_listener = self.coordinator.async_add_listener.call_args_list[-2].args[0]
-            select_listener = self.coordinator.async_add_listener.call_args_list[-1].args[0]
+            number_listener = self.coordinator.async_add_listener.call_args_list[
+                -2
+            ].args[0]
+            select_listener = self.coordinator.async_add_listener.call_args_list[
+                -1
+            ].args[0]
             self.assertEqual(add_numbers.call_count, 0)
             self.assertEqual(add_selects.call_count, 0)
 
@@ -481,9 +528,14 @@ class HidromoticEntityPlatformTests(unittest.IsolatedAsyncioTestCase):
             add_selects.call_args.args[0][0], select.HidromoticTankModeSelect
         )
 
-    async def test_button_setup_adds_restart_entity(self) -> None:
+    async def test_button_setup_adds_restart_and_refresh_entities(self) -> None:
         add_entities = MagicMock()
 
         await button.async_setup_entry(MagicMock(), self.entry, add_entities)
 
-        self.assertIsInstance(add_entities.call_args.args[0][0], button.HidromoticRebootButton)
+        self.assertIsInstance(
+            add_entities.call_args.args[0][0], button.HidromoticRebootButton
+        )
+        self.assertIsInstance(
+            add_entities.call_args.args[0][1], button.HidromoticRefreshButton
+        )

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import logging
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -10,9 +10,13 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, UnitOfInformation, UnitOfTime
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfInformation,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -33,8 +37,6 @@ from .entity_helpers import (
     output_is_available,
     update_output_entity_visibility,
 )
-
-_LOGGER = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 0
 
@@ -77,17 +79,20 @@ async def async_setup_entry(
         HidromoticBatterySensor(coordinator, entry),
         HidromoticUptimeSensor(coordinator, entry),
         HidromoticMessageCounterSensor(coordinator, entry),
-        # RECOMENDACIÓN 6: Sensores para rastrear reinicios del chip
         HidromoticUartResetCountSensor(coordinator, entry),
         HidromoticEspResetCountSensor(coordinator, entry),
+        HidromoticActiveScheduleSensor(coordinator, entry),
+        HidromoticActiveZoneSensor(coordinator, entry),
     ]
 
     added_tanks: set[int] = set()
+    added_riegos: set[int] = set()
 
     @callback
     def async_add_tank_sensors() -> None:
         """Add sensors for newly discovered tanks."""
         tanks = coordinator.get_tanks()
+        riegos = coordinator.get_riegos()
         new_entities: list[SensorEntity] = []
 
         for tank_id, tank_data in tanks.items():
@@ -104,11 +109,25 @@ async def async_setup_entry(
                     HidromoticTankLevelSensor(coordinator, entry, tank_id, tank_data)
                 )
                 new_entities.append(
-                    HidromoticTankEmptyStateSensor(coordinator, entry, tank_id, tank_data)
+                    HidromoticTankEmptyStateSensor(
+                        coordinator, entry, tank_id, tank_data
+                    )
                 )
                 new_entities.append(
-                    HidromoticTankFullStateSensor(coordinator, entry, tank_id, tank_data)
+                    HidromoticTankFullStateSensor(
+                        coordinator, entry, tank_id, tank_data
+                    )
                 )
+
+        for riego_id, riego_data in riegos.items():
+            if riego_id in added_riegos:
+                continue
+            added_riegos.add(riego_id)
+            new_entities.append(
+                HidromoticScheduleRemainingSensor(
+                    coordinator, entry, riego_id, riego_data
+                )
+            )
 
         if new_entities:
             async_add_entities(new_entities)
@@ -135,7 +154,20 @@ class HidromoticDiagnosticBaseSensor(
     ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_{sensor_type}"
-        self._attr_name = name
+        self._attr_translation_key = sensor_type
+        self._attr_entity_registry_enabled_default = sensor_type in {
+            "battery",
+            "cloud_username",
+            "connection_mode",
+            "device_id",
+            "esp_version",
+            "ip_address",
+            "os_version",
+            "pump_marcha",
+            "uptime",
+            "wifi_signal",
+            "wifi_ssid",
+        }
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
 
@@ -152,7 +184,7 @@ class HidromoticPumpSensor(CoordinatorEntity[HidromoticCoordinator], SensorEntit
     ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_pump_status"
-        self._attr_name = "Estado de bomba"
+        self._attr_translation_key = "pump_status"
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
     @property
@@ -176,7 +208,9 @@ class HidromoticPumpMarchaSensor(HidromoticDiagnosticBaseSensor):
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
 
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "pump_marcha", "Bomba Marcha")
 
     @property
@@ -209,7 +243,9 @@ class HidromoticCloudUsernameSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticWifiSSIDSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "wifi_ssid", "Red Wifi")
 
     @property
@@ -218,7 +254,9 @@ class HidromoticWifiSSIDSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticIPAddressSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "ip_address", "IP")
 
     @property
@@ -230,7 +268,9 @@ class HidromoticWifiSignalSensor(HidromoticDiagnosticBaseSensor):
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "wifi_signal", "Nivel de señal")
 
     @property
@@ -244,7 +284,9 @@ class HidromoticWifiConnectedTimeSensor(HidromoticDiagnosticBaseSensor):
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
 
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "wifi_connected_time", "Tiempo conectado")
 
     @property
@@ -253,7 +295,9 @@ class HidromoticWifiConnectedTimeSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticWifiSntpSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "wifi_sntp", "SNTP")
 
     @property
@@ -262,7 +306,9 @@ class HidromoticWifiSntpSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticWifiDhcpSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "wifi_dhcp", "DHCP")
 
     @property
@@ -271,7 +317,9 @@ class HidromoticWifiDhcpSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticWifiGatewaySensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "wifi_gateway", "GW")
 
     @property
@@ -285,8 +333,12 @@ class HidromoticMqttConnectedTimeSensor(HidromoticDiagnosticBaseSensor):
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
 
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
-        super().__init__(coordinator, entry, "mqtt_connected_time", "Tiempo conectado MQTT")
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
+        super().__init__(
+            coordinator, entry, "mqtt_connected_time", "Tiempo conectado MQTT"
+        )
 
     @property
     def native_value(self) -> int | None:
@@ -295,7 +347,9 @@ class HidromoticMqttConnectedTimeSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticOsVersionSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "os_version", "OS")
 
     @property
@@ -304,7 +358,9 @@ class HidromoticOsVersionSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticActiveSlotSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "active_slot", "Slot activo")
 
     @property
@@ -335,19 +391,25 @@ class HidromoticMemorySensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticFreeMemorySensor(HidromoticMemorySensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "ram_free", "ram_free", "Memoria libre")
 
 
 class HidromoticMinFreeMemorySensor(HidromoticMemorySensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(
             coordinator, entry, "ram_min_free", "ram_min_free", "Memoria libre mínima"
         )
 
 
 class HidromoticAccessPointSsidSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "wifi_ap_ssid", "AP SSID")
 
     @property
@@ -356,7 +418,9 @@ class HidromoticAccessPointSsidSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticAccessPointIpSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "wifi_ap_ip", "AP IP")
 
     @property
@@ -365,7 +429,9 @@ class HidromoticAccessPointIpSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticMacAddressSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "mac_address", "Mac addr")
 
     @property
@@ -374,7 +440,9 @@ class HidromoticMacAddressSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticTypeSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "device_type", "Tipo")
 
     @property
@@ -383,7 +451,9 @@ class HidromoticTypeSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticPicVersionSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "pic_version", "Version PIC")
 
     @property
@@ -392,7 +462,9 @@ class HidromoticPicVersionSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticChipIDSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "chip_id", "Chip ID")
 
     @property
@@ -403,7 +475,9 @@ class HidromoticChipIDSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticPicDateSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "pic_fecha", "PIC Fecha")
 
     @property
@@ -412,7 +486,9 @@ class HidromoticPicDateSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticDeviceIdSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "device_id", "ID del dispositivo")
 
     @property
@@ -421,7 +497,9 @@ class HidromoticDeviceIdSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticEspVersionSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "esp_version", "Vesion ESP")
 
     @property
@@ -430,7 +508,9 @@ class HidromoticEspVersionSensor(HidromoticDiagnosticBaseSensor):
 
 
 class HidromoticOtaSensor(HidromoticDiagnosticBaseSensor):
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "ota_status", "OTA")
 
     @property
@@ -443,7 +523,9 @@ class HidromoticBatterySensor(HidromoticDiagnosticBaseSensor):
     _attr_device_class = SensorDeviceClass.BATTERY
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "battery", "Batería")
 
     @property
@@ -460,7 +542,9 @@ class HidromoticUptimeSensor(HidromoticDiagnosticBaseSensor):
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
 
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "uptime", "Tiempo Energizado")
 
     @property
@@ -472,7 +556,9 @@ class HidromoticMessageCounterSensor(HidromoticDiagnosticBaseSensor):
     _attr_icon = "mdi:counter"
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
 
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "message_counter", "Contador de mensajes")
 
     @property
@@ -480,12 +566,13 @@ class HidromoticMessageCounterSensor(HidromoticDiagnosticBaseSensor):
         return self.coordinator.client.data.get("c_msg", 0)
 
 
-# RECOMENDACIÓN 6: Implementación de sensores para UART Reset Count y ESP Reset Count
 class HidromoticUartResetCountSensor(HidromoticDiagnosticBaseSensor):
     _attr_icon = "mdi:restart"
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
 
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "uart_reset_count", "Reintentos UART")
 
     @property
@@ -497,12 +584,113 @@ class HidromoticEspResetCountSensor(HidromoticDiagnosticBaseSensor):
     _attr_icon = "mdi:chip"
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
 
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator, entry, "esp_reset_count", "Reinicios ESP")
 
     @property
     def native_value(self) -> int:
         return self.coordinator.client.data.get("esp_reset_count", 0)
+
+
+class HidromoticActiveScheduleSensor(
+    CoordinatorEntity[HidromoticCoordinator], SensorEntity
+):
+    """Report the currently active irrigation schedule."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "active_schedule"
+    _attr_icon = "mdi:calendar-clock"
+
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_active_schedule"
+        self._attr_device_info = hidromotic_device_info(coordinator, entry)
+
+    @property
+    def native_value(self) -> str:
+        active_id = self.coordinator.client.data.get("active_horario")
+        if not isinstance(active_id, int):
+            return "Ninguno"
+        schedule = self.coordinator.get_riegos().get(active_id)
+        if schedule:
+            return schedule.get("label") or f"Riego {active_id + 1}"
+        return "Ninguno"
+
+
+class HidromoticActiveZoneSensor(
+    CoordinatorEntity[HidromoticCoordinator], SensorEntity
+):
+    """Report the active zone within the active schedule."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "active_schedule_zone"
+    _attr_icon = "mdi:sprinkler"
+
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_active_schedule_zone"
+        self._attr_device_info = hidromotic_device_info(coordinator, entry)
+
+    @property
+    def native_value(self) -> str:
+        active_id = self.coordinator.client.data.get("active_horario")
+        if not isinstance(active_id, int):
+            return "Ninguna"
+        schedule = self.coordinator.get_riegos().get(active_id)
+        if schedule is None:
+            return "Ninguna"
+        zone_index = schedule.get("active_zona")
+        if not isinstance(zone_index, int) or zone_index < 0:
+            return "Ninguna"
+        return f"Zona {zone_index + 1}"
+
+
+class HidromoticScheduleRemainingSensor(
+    CoordinatorEntity[HidromoticCoordinator], SensorEntity
+):
+    """Report the remaining time advertised for an irrigation schedule."""
+
+    _attr_has_entity_name = True
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_icon = "mdi:timer-sand"
+
+    def __init__(
+        self,
+        coordinator: HidromoticCoordinator,
+        entry: HidromoticConfigEntry,
+        riego_id: int,
+        riego_data: Mapping[str, Any],
+    ) -> None:
+        super().__init__(coordinator)
+        self._riego_id = riego_id
+        self._attr_unique_id = f"{entry.entry_id}_riego_{riego_id}_remaining"
+        label = riego_data.get("label") or f"Riego {riego_id + 1}"
+        self._attr_translation_key = "schedule_remaining"
+        self._attr_translation_placeholders = {"label": str(label)}
+        self._attr_device_info = hidromotic_device_info(coordinator, entry)
+
+    @property
+    def available(self) -> bool:
+        return (
+            self._riego_id in self.coordinator.get_riegos()
+            and output_is_available(self.coordinator.get_riegos().get(self._riego_id))
+            and super().available
+        )
+
+    @property
+    def native_value(self) -> int | None:
+        schedule = self.coordinator.get_riegos().get(self._riego_id)
+        if schedule is None:
+            return None
+        value = schedule.get("duracion")
+        return value if isinstance(value, int) else None
 
 
 class HidromoticTankLevelSensor(CoordinatorEntity[HidromoticCoordinator], SensorEntity):
@@ -514,14 +702,16 @@ class HidromoticTankLevelSensor(CoordinatorEntity[HidromoticCoordinator], Sensor
         coordinator: HidromoticCoordinator,
         entry: HidromoticConfigEntry,
         tank_id: int,
-        tank_data: dict[str, Any],
+        tank_data: Mapping[str, Any],
     ) -> None:
         super().__init__(coordinator)
         self._tank_id = tank_id
-        self._entry = entry
 
         self._attr_unique_id = f"{entry.entry_id}_tank_{tank_id}_level"
         self._attr_translation_key = "tank_level"
+        self._attr_translation_placeholders = {
+            "label": str(tank_data.get("label") or f"Tanque {tank_id + 1}")
+        }
 
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
@@ -548,13 +738,15 @@ class HidromoticTankEmptyStateSensor(
         coordinator: HidromoticCoordinator,
         entry: HidromoticConfigEntry,
         tank_id: int,
-        tank_data: dict[str, Any],
+        tank_data: Mapping[str, Any],
     ) -> None:
         super().__init__(coordinator)
         self._tank_id = tank_id
         self._attr_unique_id = f"{entry.entry_id}_tank_{tank_id}_empty"
-        base_label = tank_data.get("label") or f"Tanque {tank_id + 1}"
-        self._attr_name = f"{base_label} Vacío"
+        self._attr_translation_key = "tank_empty"
+        self._attr_translation_placeholders = {
+            "label": str(tank_data.get("label") or f"Tanque {tank_id + 1}")
+        }
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
     @property
@@ -563,10 +755,7 @@ class HidromoticTankEmptyStateSensor(
         if tank is None or not output_is_available(tank):
             return False
         level = tank.get("nivel", 0xFF)
-        return (
-            level in (TANK_FULL, TANK_EMPTY, TANK_MEDIUM)
-            and super().available
-        )
+        return level in (TANK_FULL, TANK_EMPTY, TANK_MEDIUM) and super().available
 
     @property
     def native_value(self) -> str | None:
@@ -574,7 +763,7 @@ class HidromoticTankEmptyStateSensor(
         if tank is None:
             return None
         is_empty = tank.get("nivel") == TANK_EMPTY
-        return "Vacío" if is_empty else "Lleno"
+        return "Vacío" if is_empty else "No vacío"
 
 
 class HidromoticTankFullStateSensor(HidromoticTankEmptyStateSensor):
@@ -587,12 +776,14 @@ class HidromoticTankFullStateSensor(HidromoticTankEmptyStateSensor):
         coordinator: HidromoticCoordinator,
         entry: HidromoticConfigEntry,
         tank_id: int,
-        tank_data: dict[str, Any],
+        tank_data: Mapping[str, Any],
     ) -> None:
         super().__init__(coordinator, entry, tank_id, tank_data)
         self._attr_unique_id = f"{entry.entry_id}_tank_{tank_id}_full"
-        base_label = tank_data.get("label") or f"Tanque {tank_id + 1}"
-        self._attr_name = f"{base_label} Lleno"
+        self._attr_translation_key = "tank_full"
+        self._attr_translation_placeholders = {
+            "label": str(tank_data.get("label") or f"Tanque {tank_id + 1}")
+        }
 
     @property
     def native_value(self) -> str | None:
@@ -600,4 +791,4 @@ class HidromoticTankFullStateSensor(HidromoticTankEmptyStateSensor):
         if tank is None:
             return None
         is_full = tank.get("nivel") == TANK_FULL
-        return "Lleno" if is_full else "Vacío"
+        return "Lleno" if is_full else "No lleno"

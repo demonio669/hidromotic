@@ -7,7 +7,7 @@ Este módulo crea entidades tipo 'number' ÚNICAMENTE para:
 
 from __future__ import annotations
 
-import logging
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.components.number import NumberEntity
@@ -24,8 +24,6 @@ from .entity_helpers import (
     update_output_entity_visibility,
 )
 
-_LOGGER = logging.getLogger(__name__)
-
 PARALLEL_UPDATES = 1
 
 
@@ -39,6 +37,7 @@ async def async_setup_entry(
     added_pools: set[int] = set()
     added_zones: set[int] = set()
     added_tanks: set[int] = set()
+    added_schedule_zones: set[tuple[int, int]] = set()
 
     @callback
     def async_add_number_entities() -> None:
@@ -46,6 +45,7 @@ async def async_setup_entry(
         pools = coordinator.get_pools()
         zones = coordinator.get_zones()
         tanks = coordinator.get_tanks()
+        riegos = coordinator.get_riegos()
         new_entities: list[NumberEntity] = []
 
         # 1. Controles de tiempo para Piletas
@@ -77,10 +77,31 @@ async def async_setup_entry(
             if available and zone_id not in added_zones:
                 added_zones.add(zone_id)
                 new_entities.append(
-                    HidromoticZoneDurationNumber(
-                        coordinator, entry, zone_id, zone_data
-                    )
+                    HidromoticZoneDurationNumber(coordinator, entry, zone_id, zone_data)
                 )
+
+        for riego_id, riego_data in riegos.items():
+            zones_data = riego_data.get("zonas", {})
+            for zone_index in range(len(zones_data)):
+                key = f"duracion_{zone_index + 1}"
+                if key not in zones_data:
+                    continue
+                unique_id = (
+                    f"{entry.entry_id}_riego_{riego_id}_zone_{zone_index}_duration_set"
+                )
+                available = output_is_available(riego_data)
+                update_output_entity_visibility(hass, "number", unique_id, available)
+                if available and (riego_id, zone_index) not in added_schedule_zones:
+                    added_schedule_zones.add((riego_id, zone_index))
+                    new_entities.append(
+                        HidromoticScheduleZoneDurationNumber(
+                            coordinator,
+                            entry,
+                            riego_id,
+                            zone_index,
+                            riego_data,
+                        )
+                    )
 
         if new_entities:
             async_add_entities(new_entities)
@@ -89,7 +110,9 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_add_listener(async_add_number_entities))
 
 
-class HidromoticPoolDurationNumber(CoordinatorEntity[HidromoticCoordinator], NumberEntity):
+class HidromoticPoolDurationNumber(
+    CoordinatorEntity[HidromoticCoordinator], NumberEntity
+):
     """Control numérico para ajustar la duración de la pileta/piscina."""
 
     _attr_has_entity_name = True
@@ -104,15 +127,15 @@ class HidromoticPoolDurationNumber(CoordinatorEntity[HidromoticCoordinator], Num
         coordinator: HidromoticCoordinator,
         entry: HidromoticConfigEntry,
         pool_id: int,
-        pool_data: dict[str, Any],
+        pool_data: Mapping[str, Any],
     ) -> None:
         super().__init__(coordinator)
         self._pool_id = pool_id
-        self._entry = entry
 
         self._attr_unique_id = f"{entry.entry_id}_pool_{pool_id}_duration_set"
         base_label = pool_data.get("label") or f"Piscina {pool_id + 1}"
-        self._attr_name = f"{base_label} Tiempo de Llenado"
+        self._attr_translation_key = "pool_duration"
+        self._attr_translation_placeholders = {"label": str(base_label)}
 
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
@@ -133,10 +156,14 @@ class HidromoticPoolDurationNumber(CoordinatorEntity[HidromoticCoordinator], Num
 
     async def async_set_native_value(self, value: float) -> None:
         minutes = int(value)
-        await self.coordinator.client.set_output_duration("pools", self._pool_id, minutes)
+        await self.coordinator.client.set_output_duration(
+            "pools", self._pool_id, minutes
+        )
 
 
-class HidromoticZoneDurationNumber(CoordinatorEntity[HidromoticCoordinator], NumberEntity):
+class HidromoticZoneDurationNumber(
+    CoordinatorEntity[HidromoticCoordinator], NumberEntity
+):
     """Control numérico para ajustar la duración de una salida de zona."""
 
     _attr_has_entity_name = True
@@ -151,11 +178,10 @@ class HidromoticZoneDurationNumber(CoordinatorEntity[HidromoticCoordinator], Num
         coordinator: HidromoticCoordinator,
         entry: HidromoticConfigEntry,
         zone_id: int,
-        zone_data: dict[str, Any],
+        zone_data: Mapping[str, Any],
     ) -> None:
         super().__init__(coordinator)
         self._zone_id = zone_id
-        self._entry = entry
 
         zone_label = zone_data.get("label") or str(zone_id + 1)
         entity_name = (
@@ -164,7 +190,8 @@ class HidromoticZoneDurationNumber(CoordinatorEntity[HidromoticCoordinator], Num
             else f"Zona {zone_label}"
         )
         self._attr_unique_id = f"{entry.entry_id}_zone_{zone_id}_duration_set"
-        self._attr_name = f"{entity_name} Duración"
+        self._attr_translation_key = "zone_duration"
+        self._attr_translation_placeholders = {"label": entity_name}
 
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
@@ -185,10 +212,14 @@ class HidromoticZoneDurationNumber(CoordinatorEntity[HidromoticCoordinator], Num
 
     async def async_set_native_value(self, value: float) -> None:
         minutes = int(value)
-        await self.coordinator.client.set_output_duration("zones", self._zone_id, minutes)
+        await self.coordinator.client.set_output_duration(
+            "zones", self._zone_id, minutes
+        )
 
 
-class HidromoticTankDurationNumber(CoordinatorEntity[HidromoticCoordinator], NumberEntity):
+class HidromoticTankDurationNumber(
+    CoordinatorEntity[HidromoticCoordinator], NumberEntity
+):
     """Control numérico para ajustar el tiempo de llenado del tanque."""
 
     _attr_has_entity_name = True
@@ -203,13 +234,14 @@ class HidromoticTankDurationNumber(CoordinatorEntity[HidromoticCoordinator], Num
         coordinator: HidromoticCoordinator,
         entry: HidromoticConfigEntry,
         tank_id: int,
-        tank_data: dict[str, Any],
+        tank_data: Mapping[str, Any],
     ) -> None:
         super().__init__(coordinator)
         self._tank_id = tank_id
         self._attr_unique_id = f"{entry.entry_id}_tank_{tank_id}_duration_set"
         base_label = tank_data.get("label") or f"Tanque {tank_id + 1}"
-        self._attr_name = f"{base_label} Tiempo de Llenado"
+        self._attr_translation_key = "tank_duration"
+        self._attr_translation_placeholders = {"label": str(base_label)}
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
     @property
@@ -227,4 +259,57 @@ class HidromoticTankDurationNumber(CoordinatorEntity[HidromoticCoordinator], Num
     async def async_set_native_value(self, value: float) -> None:
         await self.coordinator.client.set_output_duration(
             "tanks", self._tank_id, int(value)
+        )
+
+
+class HidromoticScheduleZoneDurationNumber(
+    CoordinatorEntity[HidromoticCoordinator], NumberEntity
+):
+    """Adjust the duration of one zone in an irrigation schedule."""
+
+    _attr_has_entity_name = True
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_native_min_value = 0
+    _attr_native_max_value = 9999
+    _attr_native_step = 1
+    _attr_icon = "mdi:timer-cog-outline"
+
+    def __init__(
+        self,
+        coordinator: HidromoticCoordinator,
+        entry: HidromoticConfigEntry,
+        riego_id: int,
+        zone_index: int,
+        riego_data: Mapping[str, Any],
+    ) -> None:
+        super().__init__(coordinator)
+        self._riego_id = riego_id
+        self._zone_index = zone_index
+        self._attr_unique_id = (
+            f"{entry.entry_id}_riego_{riego_id}_zone_{zone_index}_duration_set"
+        )
+        schedule_label = riego_data.get("label") or f"Riego {riego_id + 1}"
+        self._attr_translation_key = "schedule_zone_duration"
+        self._attr_translation_placeholders = {
+            "label": str(schedule_label),
+            "zone": str(zone_index + 1),
+        }
+        self._attr_device_info = hidromotic_device_info(coordinator, entry)
+
+    @property
+    def available(self) -> bool:
+        schedule = self.coordinator.get_riegos().get(self._riego_id)
+        return output_is_available(schedule) and super().available
+
+    @property
+    def native_value(self) -> float | None:
+        schedule = self.coordinator.get_riegos().get(self._riego_id)
+        if schedule is None:
+            return None
+        value = schedule.get("zonas", {}).get(f"duracion_{self._zone_index + 1}")
+        return float(value) if isinstance(value, (int, float)) else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.async_set_riego_zone_duration(
+            self._riego_id, self._zone_index, int(value)
         )

@@ -1,10 +1,12 @@
 {
   "config": {
     "abort": {
-      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]"
+      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
+      "reauth_not_required": "This entry is not a Cloud connection and does not need reauthentication."
     },
     "error": {
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
+      "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
       "different_device": "The connection points to a different CHI than the one already configured.",
       "unknown": "[%key:common::config_flow::error::unknown%]"
     },
@@ -34,6 +36,21 @@
         "description": "Use the account associated with your CHI at hidromotic.com.",
         "title": "Hidromotic Cloud"
       },
+      "select_cloud_device": {
+        "data": {
+          "device_id": "CHI device"
+        },
+        "description": "Select the CHI associated with this account.",
+        "title": "Select Cloud device"
+      },
+      "reauth_confirm": {
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        },
+        "description": "The Hidromotic Cloud credentials need to be updated.",
+        "title": "Reauthenticate Hidromotic"
+      },
       "reconfigure": {
         "data": {
           "connection_type": "Connection method"
@@ -62,9 +79,181 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "external_pause": {
+        "name": "External pause"
+      },
+      "rain_blocked": {
+        "name": "Blocked by rain"
+      },
+      "cloud_config_error": {
+        "name": "Cloud configuration error"
+      },
+      "physical_input": {
+        "name": "Input {number} ({type})"
+      }
+    },
+    "button": {
+      "reboot": {
+        "name": "Restart device"
+      },
+      "refresh": {
+        "name": "Resynchronize"
+      }
+    },
+    "number": {
+      "pool_duration": {
+        "name": "{label} fill duration"
+      },
+      "tank_duration": {
+        "name": "{label} fill duration"
+      },
+      "zone_duration": {
+        "name": "{label} duration"
+      },
+      "schedule_zone_duration": {
+        "name": "{label} zone {zone} duration"
+      }
+    },
+    "select": {
+      "tank_mode": {
+        "name": "{label} mode"
+      }
+    },
+    "sensor": {
+      "pump_status": {
+        "name": "Pump status"
+      },
+      "pump_marcha": {
+        "name": "Pump running time"
+      },
+      "connection_mode": {
+        "name": "Connection mode"
+      },
+      "cloud_username": {
+        "name": "Hidromotic username"
+      },
+      "wifi_ssid": {
+        "name": "Wi-Fi network"
+      },
+      "ip_address": {
+        "name": "IP address"
+      },
+      "wifi_signal": {
+        "name": "Wi-Fi signal"
+      },
+      "wifi_connected_time": {
+        "name": "Wi-Fi connected time"
+      },
+      "wifi_sntp": {
+        "name": "SNTP"
+      },
+      "wifi_dhcp": {
+        "name": "DHCP"
+      },
+      "wifi_gateway": {
+        "name": "Gateway"
+      },
+      "mqtt_connected_time": {
+        "name": "MQTT connected time"
+      },
+      "os_version": {
+        "name": "OS version"
+      },
+      "active_slot": {
+        "name": "Active slot"
+      },
+      "ram_free": {
+        "name": "Free memory"
+      },
+      "ram_min_free": {
+        "name": "Minimum free memory"
+      },
+      "wifi_ap_ssid": {
+        "name": "Access point SSID"
+      },
+      "wifi_ap_ip": {
+        "name": "Access point IP"
+      },
+      "mac_address": {
+        "name": "MAC address"
+      },
+      "device_type": {
+        "name": "Device type"
+      },
+      "pic_version": {
+        "name": "PIC version"
+      },
+      "chip_id": {
+        "name": "Chip ID"
+      },
+      "pic_fecha": {
+        "name": "PIC date"
+      },
+      "device_id": {
+        "name": "Device ID"
+      },
+      "esp_version": {
+        "name": "ESP version"
+      },
+      "ota_status": {
+        "name": "OTA status"
+      },
+      "battery": {
+        "name": "Battery"
+      },
+      "uptime": {
+        "name": "Uptime"
+      },
+      "message_counter": {
+        "name": "Message counter"
+      },
+      "uart_reset_count": {
+        "name": "UART resets"
+      },
+      "esp_reset_count": {
+        "name": "ESP resets"
+      },
+      "active_schedule": {
+        "name": "Active schedule"
+      },
+      "active_schedule_zone": {
+        "name": "Active schedule zone"
+      },
+      "schedule_remaining": {
+        "name": "{label} remaining time"
+      },
+      "tank_level": {
+        "name": "{label} level"
+      },
+      "tank_empty": {
+        "name": "{label} empty"
+      },
+      "tank_full": {
+        "name": "{label} full"
+      }
+    },
     "switch": {
       "auto_riego": {
         "name": "Auto irrigation"
+      },
+      "zone_output": {
+        "name": "{label}"
+      },
+      "tank_output": {
+        "name": "{label}"
+      },
+      "pool_output": {
+        "name": "{label}"
+      },
+      "manguera_output": {
+        "name": "{label}"
+      },
+      "ciclon_output": {
+        "name": "{label}"
+      },
+      "riego_output": {
+        "name": "{label}"
       }
     }
   }

@@ -59,7 +59,9 @@ class HidromoticEntityVisibilityTests(unittest.IsolatedAsyncioTestCase):
         update_output_entity_visibility(self.hass, "switch", "entry-1_zone_0", True)
         self.registry.async_update_entity.assert_not_called()
 
-    async def test_switches_skip_disabled_outputs_and_add_them_when_enabled(self) -> None:
+    async def test_switches_skip_disabled_outputs_and_add_them_when_enabled(
+        self,
+    ) -> None:
         zones = {0: {"estado": 7}, 1: {"estado": 0}}
         self.coordinator.get_zones.return_value = zones
         self.coordinator.get_tanks.return_value = {}
@@ -69,10 +71,11 @@ class HidromoticEntityVisibilityTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.get_riegos.return_value = {}
         add_entities = MagicMock()
 
-        with patch(
-            "custom_components.hidromotic.switch.HidromoticZoneSwitch"
-        ) as zone_switch, patch(
-            "custom_components.hidromotic.switch.HidromoticAutoRiegoSwitch"
+        with (
+            patch(
+                "custom_components.hidromotic.switch.HidromoticZoneSwitch"
+            ) as zone_switch,
+            patch("custom_components.hidromotic.switch.HidromoticAutoRiegoSwitch"),
         ):
             await switch.async_setup_entry(self.hass, self.entry, add_entities)
 
@@ -95,11 +98,14 @@ class HidromoticEntityVisibilityTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.get_pools.return_value = pools
         add_entities = MagicMock()
 
-        with patch(
-            "custom_components.hidromotic.number.HidromoticZoneDurationNumber"
-        ) as zone_number, patch(
-            "custom_components.hidromotic.number.HidromoticPoolDurationNumber"
-        ) as pool_number:
+        with (
+            patch(
+                "custom_components.hidromotic.number.HidromoticZoneDurationNumber"
+            ) as zone_number,
+            patch(
+                "custom_components.hidromotic.number.HidromoticPoolDurationNumber"
+            ) as pool_number,
+        ):
             await number.async_setup_entry(self.hass, self.entry, add_entities)
 
             zone_number.assert_not_called()
@@ -116,13 +122,17 @@ class HidromoticEntityVisibilityTests(unittest.IsolatedAsyncioTestCase):
         self.coordinator.get_tanks.return_value = tanks
         add_entities = MagicMock()
 
-        with patch(
-            "custom_components.hidromotic.sensor.HidromoticTankLevelSensor"
-        ) as level_sensor, patch(
-            "custom_components.hidromotic.sensor.HidromoticTankEmptyStateSensor"
-        ) as empty_sensor, patch(
-            "custom_components.hidromotic.sensor.HidromoticTankFullStateSensor"
-        ) as full_sensor:
+        with (
+            patch(
+                "custom_components.hidromotic.sensor.HidromoticTankLevelSensor"
+            ) as level_sensor,
+            patch(
+                "custom_components.hidromotic.sensor.HidromoticTankEmptyStateSensor"
+            ) as empty_sensor,
+            patch(
+                "custom_components.hidromotic.sensor.HidromoticTankFullStateSensor"
+            ) as full_sensor,
+        ):
             await sensor.async_setup_entry(self.hass, self.entry, add_entities)
 
             self.assertEqual(level_sensor.call_count, 1)

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+import contextlib
 import logging
-from typing import Any
+from collections.abc import Callable
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -13,11 +13,12 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .client import HidromoticClient
 from .const import DOMAIN, INITIAL_DATA_WAIT_SECONDS
+from .models import HidromoticData, OutputData, PumpData
 
 _LOGGER = logging.getLogger(__name__)
 
 
-class HidromoticCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class HidromoticCoordinator(DataUpdateCoordinator[HidromoticData]):
     """Coordinator for Hidromotic device."""
 
     def __init__(
@@ -65,20 +66,20 @@ class HidromoticCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_shutdown(self) -> None:
         """Shutdown the coordinator."""
         if self._remove_callback:
-            try:
+            with contextlib.suppress(ValueError):
                 self._remove_callback()
-            except ValueError:
-                pass
             self._remove_callback = None
 
         await self.client.disconnect()
 
     @callback
-    def _on_data_update(self, data: dict[str, Any]) -> None:
+    def _on_data_update(self, data: HidromoticData) -> None:
         """Handle data update from WebSocket."""
         if self.client.connected and self.client.data_ready.is_set():
             if self._has_received_initial_data and not self.last_update_success:
-                _LOGGER.info("Connection to Hidromotic at %s restored", self.client.host)
+                _LOGGER.info(
+                    "Connection to Hidromotic at %s restored", self.client.host
+                )
             self._has_received_initial_data = True
             self.async_set_updated_data(data)
             return
@@ -103,33 +104,37 @@ class HidromoticCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_set_manguera_state(self, manguera_id: int, on: bool) -> None:
         await self.client.set_manguera_state(manguera_id, on)
 
-    # RECOMENDACIÓN 2: Delegación para control de salida Ciclón
     async def async_set_ciclon_state(self, ciclon_id: int, on: bool) -> None:
         await self.client.set_ciclon_state(ciclon_id, on)
 
     async def async_set_riego_state(self, riego_id: int, on: bool) -> None:
         await self.client.set_riego_state(riego_id, on)
 
+    async def async_set_riego_zone_duration(
+        self, riego_id: int, zona_idx: int, duration_minutes: int
+    ) -> None:
+        await self.client.set_riego_zona_duration(riego_id, zona_idx, duration_minutes)
+
     async def async_refresh_data(self) -> None:
         await self.client.refresh()
 
-    def get_zones(self) -> dict[int, dict[str, Any]]:
+    def get_zones(self) -> dict[int, OutputData]:
         return self.client.get_zones()
 
-    def get_tanks(self) -> dict[int, dict[str, Any]]:
+    def get_tanks(self) -> dict[int, OutputData]:
         return self.client.get_tanks()
 
-    def get_pools(self) -> dict[int, dict[str, Any]]:
+    def get_pools(self) -> dict[int, OutputData]:
         return self.client.get_pools()
 
-    def get_mangueras(self) -> dict[int, dict[str, Any]]:
+    def get_mangueras(self) -> dict[int, OutputData]:
         return self.client.get_mangueras()
 
-    def get_ciclon(self) -> dict[int, dict[str, Any]]:
+    def get_ciclon(self) -> dict[int, OutputData]:
         return self.client.get_ciclon()
 
-    def get_riegos(self) -> dict[int, dict[str, Any]]:
+    def get_riegos(self) -> dict[int, OutputData]:
         return self.client.get_riegos()
 
-    def get_pump(self) -> dict[str, Any]:
+    def get_pump(self) -> PumpData:
         return self.client.get_pump()

@@ -81,7 +81,9 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
         updates: list[dict] = []
         client.register_callback(updates.append)
 
-        with patch("custom_components.hidromotic.client.asyncio.sleep", new=AsyncMock()) as sleep:
+        with patch(
+            "custom_components.hidromotic.client.asyncio.sleep", new=AsyncMock()
+        ) as sleep:
             self.assertTrue(await client.connect())
         self.assertTrue(client.connected)
         self.assertEqual(len(updates), 1)
@@ -115,7 +117,10 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
         owned_session.ws_connect = AsyncMock(return_value=websocket)
         owned_session.close = AsyncMock()
         client = HidromoticClient("chi.local")
-        with patch("custom_components.hidromotic.client.aiohttp.ClientSession", return_value=owned_session):
+        with patch(
+            "custom_components.hidromotic.client.aiohttp.ClientSession",
+            return_value=owned_session,
+        ):
             self.assertTrue(await client.connect())
         self.assertTrue(client._owns_session)
         await client.disconnect()
@@ -128,7 +133,9 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
         await client._send_command("#@C;")
         await client._send_command("e")
-        self.assertIn('"params":{"c":"#@C;"}}', websocket.send_str.await_args_list[0].args[0])
+        self.assertIn(
+            '"params":{"c":"#@C;"}}', websocket.send_str.await_args_list[0].args[0]
+        )
         self.assertIn('"id":1111', websocket.send_str.await_args_list[1].args[0])
 
         websocket.send_str.side_effect = TimeoutError
@@ -167,7 +174,9 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("'password': '[REDACTED]'", output)
         self.assertNotIn("secret-value", output)
         self.assertNotIn("another-secret", output)
-        self.assertIn("Protocol RX (binary response, command=?, length=2): 3f 00", output)
+        self.assertIn(
+            "Protocol RX (binary response, command=?, length=2): 3f 00", output
+        )
 
     async def test_send_command_enforces_minimum_interval(self) -> None:
         client = HidromoticClient("chi.local")
@@ -253,7 +262,9 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
             return connected
 
         client.connect = connect
-        with patch("custom_components.hidromotic.client.asyncio.sleep", new=AsyncMock()):
+        with patch(
+            "custom_components.hidromotic.client.asyncio.sleep", new=AsyncMock()
+        ):
             await client._reconnect()
 
         self.assertTrue(client.connected)
@@ -325,9 +336,7 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.data["wifi_ap_ip"], "192.0.4.1")
 
         for rssi, expected in ((0, 0), (-100, 0), (-40, 100)):
-            await client._process_text(
-                f'{{"wifi":{{"sta":{{"rssi":{rssi}}}}}}}'
-            )
+            await client._process_text(f'{{"wifi":{{"sta":{{"rssi":{rssi}}}}}}}')
             self.assertEqual(client.data["wifi_signal"], expected)
 
     async def test_full_configuration_parses_every_known_section(self) -> None:
@@ -448,7 +457,9 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
         frame.extend([ord("S"), 0x41, 0, 1, 0, 0, 3, ord("a")])
         self.assertFalse(await client._parse_full_config(bytes(frame)))
 
-    async def test_full_configuration_handles_standard_device_and_unmapped_outputs(self) -> None:
+    async def test_full_configuration_handles_standard_device_and_unmapped_outputs(
+        self,
+    ) -> None:
         client = HidromoticClient("chi.local")
         frame = bytearray(16)
         frame[0] = ord("C")
@@ -517,7 +528,9 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.data["riegos"][0]["duracion"], 10)
         self.assertEqual(client.data["button_state"], 1)
 
-    async def test_running_frame_ignores_invalid_data_and_truncated_sections(self) -> None:
+    async def test_running_frame_ignores_invalid_data_and_truncated_sections(
+        self,
+    ) -> None:
         client = HidromoticClient("chi.local")
         await client._parse_running_data(b"")
         await client._parse_running_data(b"X\x00\x00\x00\x00\x00")
@@ -536,15 +549,20 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
             ("c", [1]),
             ("k", []),
         ):
-            await client._parse_running_data(bytes([ord("D"), 0, 0, 0, 0, 0, ord(section), *payload]))
+            await client._parse_running_data(
+                bytes([ord("D"), 0, 0, 0, 0, 0, ord(section), *payload])
+            )
 
         client.data["pump"] = {}
-        await client._parse_running_data(bytes([ord("D"), 0, 0, 0, 0, 0, ord("B"), 2, 3]))
+        await client._parse_running_data(
+            bytes([ord("D"), 0, 0, 0, 0, 0, ord("B"), 2, 3])
+        )
         client.data["inputs"] = {}
         client.data["outputs_by_tipo"] = {}
         await client._parse_running_data(
-            bytes([ord("D"), 0, 0, 0, 0, 0, ord("E"), 99, 1,
-                   ord("S"), 0x41, 1, 0, 0, 0])
+            bytes(
+                [ord("D"), 0, 0, 0, 0, 0, ord("E"), 99, 1, ord("S"), 0x41, 1, 0, 0, 0]
+            )
         )
         self.assertNotIn(99, client.data["inputs"])
 
@@ -626,7 +644,9 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
         await client.reboot_device()
         await client.refresh()
 
-    async def test_tank_mode_configuration_uses_tank_index_and_float_guard(self) -> None:
+    async def test_tank_mode_configuration_uses_tank_index_and_float_guard(
+        self,
+    ) -> None:
         client = HidromoticClient("chi.local")
         client._send_command = AsyncMock()
         client.data["tanks"] = {
@@ -649,8 +669,17 @@ class HidromoticClientRuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_outputs_do_not_send_commands(self) -> None:
         client = HidromoticClient("chi.local")
         client._send_command = AsyncMock()
-        await client._set_output_state("zones", 99, True)
-        await client.set_riego_state(99, True)
-        await client.set_output_duration("zones", 99, 30)
-        await client.set_riego_zona_duration(99, 0, 30)
+        for command in (
+            client._set_output_state("zones", 99, True),
+            client.set_riego_state(99, True),
+            client.set_output_duration("zones", 99, 30),
+            client.set_riego_zona_duration(99, 0, 30),
+        ):
+            with self.assertRaises(HomeAssistantError):
+                await command
         client._send_command.assert_not_awaited()
+
+        with self.assertRaises(HomeAssistantError):
+            await client.set_output_duration("zones", 0, 10000)
+        with self.assertRaises(HomeAssistantError):
+            await client.set_riego_zona_duration(0, 12, 1)

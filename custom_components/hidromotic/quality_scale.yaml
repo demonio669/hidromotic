@@ -34,9 +34,7 @@ rules:
   log-when-unavailable: done
   config-entry-unloading: done
   reauthentication-flow:
-    status: exempt
-    comment: |
-      The CHI device does not use credentials that can expire or be changed.
+    status: done
   action-exceptions:
     status: exempt
     comment: |
@@ -45,8 +43,8 @@ rules:
     status: todo
     comment: |
       The README documents the Host field, and Documentacion/h.js is a reverse-engineered
-      technical reference for the CHI protocol. This repository is a HACS custom
-      integration, not a Home Assistant Core integration; the official Core
+      technical reference for the CHI protocol. This repository is a Marketplace
+      custom integration, not a Home Assistant Core integration; the official Core
       quality-scale tier and its home-assistant.io documentation requirement do
       not govern publishing or using this repository.
   integration-owner: done
@@ -64,7 +62,7 @@ rules:
   entity-device-class: todo
   entity-translations: done
   docs-data-update: todo
-  entity-disabled-by-default: todo
+  entity-disabled-by-default: done
   discovery: todo
   exception-translations: todo
   devices: done
@@ -74,14 +72,14 @@ rules:
   stale-devices: todo
   docs-supported-functions: todo
   repair-issues: todo
-  reconfiguration-flow: todo
+  reconfiguration-flow: done
   entity-category: todo
   dynamic-devices: todo
   docs-troubleshooting: todo
-  diagnostics: todo
+  diagnostics: done
   docs-use-cases: todo
 
   # Platinum
   async-dependency: done
-  strict-typing: todo
-  inject-websession: todo
+  strict-typing: done
+  inject-websession: done

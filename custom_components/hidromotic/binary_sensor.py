@@ -2,23 +2,22 @@
 
 from __future__ import annotations
 
-import logging
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.components.binary_sensor import (
-    BinarySensorDeviceClass,
     BinarySensorEntity,
 )
+from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import HidromoticConfigEntry
+from .const import CONNECTION_TYPE_CLOUD
 from .coordinator import HidromoticCoordinator
 from .entity_helpers import hidromotic_device_info, output_is_available
-
-_LOGGER = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 0
 
@@ -31,10 +30,10 @@ async def async_setup_entry(
     """Set up Hidromotic binary sensors from a config entry."""
     coordinator = entry.runtime_data
 
-    # RECOMENDACIÓN 3: Entidades binarias para diagnóstico del sistema (Pausa Externa / Lluvia)
     entities: list[BinarySensorEntity] = [
         HidromoticExternalPauseBinarySensor(coordinator, entry),
         HidromoticRainBlockedBinarySensor(coordinator, entry),
+        HidromoticCloudConfigErrorBinarySensor(coordinator, entry),
     ]
 
     added_tanks: set[int] = set()
@@ -46,7 +45,7 @@ async def async_setup_entry(
         new_entities: list[BinarySensorEntity] = []
 
         tanks = coordinator.get_tanks()
-        for tank_id, tank_data in tanks.items():
+        for tank_id, _tank_data in tanks.items():
             if tank_id not in added_tanks:
                 added_tanks.add(tank_id)
 
@@ -55,7 +54,9 @@ async def async_setup_entry(
             if input_id not in added_inputs and input_data.get("tipo", 0) != 0:
                 added_inputs.add(input_id)
                 new_entities.append(
-                    HidromoticPhysicalInputSensor(coordinator, entry, input_id, input_data)
+                    HidromoticPhysicalInputSensor(
+                        coordinator, entry, input_id, input_data
+                    )
                 )
 
         if new_entities:
@@ -66,7 +67,6 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_add_listener(async_add_binary_sensors))
 
 
-# RECOMENDACIÓN 3: Sensor de Pausa Externa
 class HidromoticExternalPauseBinarySensor(
     CoordinatorEntity[HidromoticCoordinator], BinarySensorEntity
 ):
@@ -76,10 +76,12 @@ class HidromoticExternalPauseBinarySensor(
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_external_pause"
-        self._attr_name = "Pausa Externa"
+        self._attr_translation_key = "external_pause"
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
     @property
@@ -88,7 +90,6 @@ class HidromoticExternalPauseBinarySensor(
         return self.coordinator.get_pump().get("pausa_externa", 0) != 0
 
 
-# RECOMENDACIÓN 3 & 4: Sensor de Bloqueo por Lluvia
 class HidromoticRainBlockedBinarySensor(
     CoordinatorEntity[HidromoticCoordinator], BinarySensorEntity
 ):
@@ -97,16 +98,52 @@ class HidromoticRainBlockedBinarySensor(
     _attr_has_entity_name = True
     _attr_device_class = BinarySensorDeviceClass.MOISTURE
 
-    def __init__(self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry) -> None:
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_rain_blocked"
-        self._attr_name = "Riego Bloqueado por Lluvia"
+        self._attr_translation_key = "rain_blocked"
         self._attr_device_info = hidromotic_device_info(coordinator, entry)
 
     @property
     def is_on(self) -> bool:
         """Retorna True si el sensor de lluvia tiene bloqueado el auto riego."""
         return self.coordinator.client.is_lluvia_bloqueado()
+
+
+class HidromoticCloudConfigErrorBinarySensor(
+    CoordinatorEntity[HidromoticCoordinator], BinarySensorEntity
+):
+    """Indicate whether the Cloud gateway rejected a configuration update."""
+
+    _attr_has_entity_name = True
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "cloud_config_error"
+
+    def __init__(
+        self, coordinator: HidromoticCoordinator, entry: HidromoticConfigEntry
+    ) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_cloud_config_error"
+        self._attr_device_info = hidromotic_device_info(coordinator, entry)
+
+    @property
+    def available(self) -> bool:
+        return (
+            self.coordinator.client.connection_type == CONNECTION_TYPE_CLOUD
+            and super().available
+        )
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.coordinator.client.data.get("config_error"))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        error = self.coordinator.client.data.get("config_error")
+        return error if isinstance(error, dict) else {}
 
 
 class HidromoticTankBaseBinarySensor(
@@ -122,13 +159,12 @@ class HidromoticTankBaseBinarySensor(
         coordinator: HidromoticCoordinator,
         entry: HidromoticConfigEntry,
         tank_id: int,
-        tank_data: dict[str, Any],
+        tank_data: Mapping[str, Any],
         sensor_type: str,
         name_suffix: str,
     ) -> None:
         super().__init__(coordinator)
         self._tank_id = tank_id
-        self._entry = entry
 
         base_label = tank_data.get("label") or f"Tanque {tank_id + 1}"
         self._attr_unique_id = f"{entry.entry_id}_tank_{tank_id}_{sensor_type}"
@@ -158,15 +194,18 @@ class HidromoticPhysicalInputSensor(
         coordinator: HidromoticCoordinator,
         entry: HidromoticConfigEntry,
         input_id: int,
-        input_data: dict[str, Any],
+        input_data: Mapping[str, Any],
     ) -> None:
         super().__init__(coordinator)
         self._input_id = input_id
-        self._entry = entry
 
         tipo_name = input_data.get("tipo_name", f"Entrada {input_id + 1}")
         self._attr_unique_id = f"{entry.entry_id}_input_{input_id}"
-        self._attr_name = f"Entrada {input_id + 1} ({tipo_name})"
+        self._attr_translation_key = "physical_input"
+        self._attr_translation_placeholders = {
+            "number": str(input_id + 1),
+            "type": str(tipo_name),
+        }
 
         tipo = input_data.get("tipo", 0)
         if tipo in (1, 2):

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from copy import deepcopy
 import json
 import logging
+from copy import deepcopy
 from typing import Any
 
 import aiohttp
@@ -41,22 +41,31 @@ class HidromoticCloudClient(HidromoticClient):
         self._password = password
         self.account_username = username
         self._expected_device_id = (
-            device_id.lower() if device_id and device_id.lower().startswith("chi_")
+            device_id.lower()
+            if device_id and device_id.lower().startswith("chi_")
             else None
         )
         self._device: str | None = None
+        self.available_device_ids: set[str] = set()
         self._state: dict[str, Any] | None = None
         self._seq: int | None = None
         self._patches: list[dict[str, Any]] = []
         self._config_lock = asyncio.Lock()
         self._last_config_error: dict[str, Any] | None = None
+        self._pending_output_config: dict[int, dict[str, int | bool]] = {}
+        self._pending_auto_riego: bool | None = None
+        self._pending_schedule_minutes: dict[tuple[int, int], int] = {}
 
     async def connect(self) -> bool:
         """Log in and open the socket, which sends initial snapshots itself."""
+        self.authentication_failed = False
         self._state = None
         self._seq = None
         self._patches.clear()
         self.data_ready.clear()
+        self._pending_output_config.clear()
+        self._pending_auto_riego = None
+        self._pending_schedule_minutes.clear()
         try:
             if self._session is None:
                 self._session = aiohttp.ClientSession()
@@ -71,6 +80,7 @@ class HidromoticCloudClient(HidromoticClient):
                 allow_redirects=False,
             ) as response:
                 if response.status != 303 or response.headers.get("Location") != "/":
+                    self.authentication_failed = True
                     raise HomeAssistantError("Inicio de sesión Cloud rechazado")
                 # Home Assistant's shared session may use a DummyCookieJar.
                 cookies = "; ".join(
@@ -105,9 +115,10 @@ class HidromoticCloudClient(HidromoticClient):
 
     async def set_auto_riego(self, on: bool) -> None:
         async with self._config_lock:
-            await super().set_auto_riego(on)
-            if self._state is not None:
-                self._state["pic"].setdefault("riego", {})["modo"] = int(on)
+            await self._send_gateway_command(
+                {"config": {"riego": self._build_irrigation_config(auto_riego=on)}}
+            )
+            self._pending_auto_riego = on
 
     async def set_tank_mode(self, tank_id: int, automatic: bool) -> None:
         tank = self._data.get("tanks", {}).get(tank_id)
@@ -133,9 +144,11 @@ class HidromoticCloudClient(HidromoticClient):
                 raise HomeAssistantError("La salida Cloud no está disponible")
             outputs = self._state["pic"]["salidas"]
             config = []
-            for output in outputs:
+            for slot_id, output in enumerate(outputs):
                 if not isinstance(output, dict):
-                    raise HomeAssistantError("La configuración de salidas Cloud está incompleta")
+                    raise HomeAssistantError(
+                        "La configuración de salidas Cloud está incompleta"
+                    )
                 item = {
                     "tipo": output["tipo"],
                     "bomba": output.get("bomba", 0) == 1,
@@ -144,24 +157,23 @@ class HidromoticCloudClient(HidromoticClient):
                 }
                 if output.get("tanque"):
                     item["tanque_auto"] = output["tanque"].get("modo", 0) != 0
+                item.update(self._pending_output_config.get(slot_id, {}))
                 config.append(item)
             slot = entity["slot_id"]
+            if not isinstance(slot, int) or not 0 <= slot < len(config):
+                raise HomeAssistantError("La salida Cloud no tiene un slot válido")
             config[slot][field] = value
             await self._send_gateway_command({"config": {"salidas": config}})
-            if field == "tanque_auto":
-                outputs[slot]["tanque"]["modo"] = int(value)
-                entity["modo"] = int(value)
-            else:
-                outputs[slot][field] = value
-                entity[field] = value
-            self._notify_callbacks()
+            self._pending_output_config.setdefault(slot, {})[field] = value
 
     async def set_riego_zona_duration(
         self, riego_id: int, zona_idx: int, duration_minutes: int
     ) -> None:
         async with self._config_lock:
             if self._state is None or not self.data_ready.is_set():
-                raise HomeAssistantError("El dispositivo Cloud no tiene datos disponibles")
+                raise HomeAssistantError(
+                    "El dispositivo Cloud no tiene datos disponibles"
+                )
             pic = self._state["pic"]
             schedules = [
                 {
@@ -177,19 +189,61 @@ class HidromoticCloudClient(HidromoticClient):
             ]
             schedule = next((h for h in schedules if h["i"] == riego_id), None)
             if schedule is None or not 0 <= zona_idx < len(schedule["zonas_min"]):
-                raise HomeAssistantError("La zona del programa Cloud no está disponible")
+                raise HomeAssistantError(
+                    "La zona del programa Cloud no está disponible"
+                )
+            for (
+                pending_riego,
+                pending_zone,
+            ), minutes in self._pending_schedule_minutes.items():
+                pending_schedule = next(
+                    (item for item in schedules if item["i"] == pending_riego),
+                    None,
+                )
+                if pending_schedule is not None and 0 <= pending_zone < len(
+                    pending_schedule["zonas_min"]
+                ):
+                    pending_schedule["zonas_min"][pending_zone] = minutes
             schedule["zonas_min"][zona_idx] = duration_minutes
-            await self._send_gateway_command({
-                "config": {"riego": {
-                    "auto": pic.get("riego", {}).get("modo", 0) != 0,
-                    "horarios": schedules,
-                }},
-            })
-            for original in pic["horarios"]:
-                if original["i"] == riego_id:
-                    original["zonas_min"][zona_idx] = duration_minutes
-            self._data["riegos"][riego_id]["zonas"][f"duracion_{zona_idx + 1}"] = duration_minutes
-            self._notify_callbacks()
+            await self._send_gateway_command(
+                {
+                    "config": {
+                        "riego": {
+                            "auto": self._pending_auto_riego
+                            if self._pending_auto_riego is not None
+                            else pic.get("riego", {}).get("modo", 0) != 0,
+                            "horarios": schedules,
+                        }
+                    },
+                }
+            )
+            self._pending_schedule_minutes[(riego_id, zona_idx)] = duration_minutes
+
+    def _build_irrigation_config(self, *, auto_riego: bool) -> dict[str, Any]:
+        """Build a complete Cloud irrigation configuration."""
+        if self._state is None:
+            raise HomeAssistantError("El dispositivo Cloud no tiene datos disponibles")
+        pic = self._state["pic"]
+        return {
+            "auto": auto_riego,
+            "horarios": [
+                {
+                    "i": schedule["i"],
+                    "habilitado": schedule["habilitado"] == 1,
+                    "hora": schedule["hora"],
+                    "paridad": schedule["paridad"],
+                    "dias": schedule["dias"],
+                    "lluvia": bool(schedule.get("accesorios", 0) & 1),
+                    "zonas_min": [
+                        self._pending_schedule_minutes.get(
+                            (schedule["i"], zone_index), minutes
+                        )
+                        for zone_index, minutes in enumerate(schedule["zonas_min"])
+                    ],
+                }
+                for schedule in pic.get("horarios", [])
+            ],
+        }
 
     async def reboot_device(self) -> None:
         """Use the cloud action corresponding to the local Wi-Fi module reset."""
@@ -229,13 +283,16 @@ class HidromoticCloudClient(HidromoticClient):
                 raise ValueError("Invalid CHI device identifier")
             if self._expected_device_id and identity != self._expected_device_id:
                 return
+            if not self._expected_device_id:
+                self.available_device_ids.add(identity)
             if self._device is not None and device != self._device:
                 return
             self._device = device
             kind = message.get("kind")
             if kind not in ("state", "patch"):
                 _LOGGER.debug(
-                    "Cloud %s: %s", kind,
+                    "Cloud %s: %s",
+                    kind,
                     _redact_sensitive_data(message.get("data")),
                 )
                 return
@@ -280,7 +337,7 @@ class HidromoticCloudClient(HidromoticClient):
             _LOGGER.warning("Hidromotic cloud sequence gap; requesting a snapshot")
             await self._resync()
             return False
-        state = deepcopy(self._state)
+        state: Any = deepcopy(self._state)
         ops = patch.get("ops")
         if not isinstance(ops, list):
             raise ValueError("Invalid cloud patch operations")
@@ -289,31 +346,42 @@ class HidromoticCloudClient(HidromoticClient):
                 raise ValueError("Invalid cloud patch path")
             path = op["p"]
             if any(
-                not isinstance(key, (str, int)) or isinstance(key, bool)
-                or isinstance(key, int) and key < 0
+                not isinstance(key, (str, int))
+                or isinstance(key, bool)
+                or isinstance(key, int)
+                and key < 0
                 for key in path
             ):
                 raise ValueError("Invalid cloud patch key")
             if not path:
                 state = op.get("v")
                 continue
-            target = state
+            target: Any = state
             for index, key in enumerate(path):
-                if isinstance(target, list) and isinstance(key, int):
+                if isinstance(target, list):
+                    if not isinstance(key, int):
+                        raise ValueError("Invalid cloud patch list key")
                     if key >= len(target):
                         target.extend([None] * (key + 1 - len(target)))
-                elif not isinstance(target, dict) or not isinstance(key, str):
+                    if index == len(path) - 1:
+                        target[key] = None if op.get("d") else op.get("v")
+                    else:
+                        child = target[key]
+                        if child is None:
+                            child = [] if isinstance(path[index + 1], int) else {}
+                            target[key] = child
+                        target = child
+                    continue
+
+                if not isinstance(target, dict) or not isinstance(key, str):
                     raise ValueError("Invalid cloud patch container")
                 if index == len(path) - 1:
                     if op.get("d"):
-                        if isinstance(target, dict):
-                            target.pop(key, None)
-                        else:
-                            target[key] = None
+                        target.pop(key, None)
                     else:
                         target[key] = op.get("v")
                 else:
-                    child = target.get(key) if isinstance(target, dict) else target[key]
+                    child = target.get(key)
                     if child is None:
                         child = [] if isinstance(path[index + 1], int) else {}
                         target[key] = child
@@ -337,6 +405,9 @@ class HidromoticCloudClient(HidromoticClient):
                     _redact_sensitive_data(config_status),
                 )
                 self._last_config_error = deepcopy(config_status)
+            self._pending_output_config.clear()
+            self._pending_auto_riego = None
+            self._pending_schedule_minutes.clear()
         else:
             self._last_config_error = None
         pic = state.get("pic") or {}
@@ -354,23 +425,37 @@ class HidromoticCloudClient(HidromoticClient):
             "pic_version": state.get("v"),
             "pic_fecha": pic.get("fecha"),
             "pic_rev": pic.get("pic_rev"),
-            "zones": {}, "tanks": {}, "pools": {}, "mangueras": {}, "ciclon": {},
-            "outputs": {}, "outputs_by_tipo": {}, "inputs": {}, "riegos": {},
+            "zones": {},
+            "tanks": {},
+            "pools": {},
+            "mangueras": {},
+            "ciclon": {},
+            "outputs": {},
+            "outputs_by_tipo": {},
+            "inputs": {},
+            "riegos": {},
             "tareas": {},
         }
+        if self._last_config_error is not None:
+            data["config_error"] = self._last_config_error
         if isinstance(pic.get("pic_id"), int):
             data["pic_id"] = f"0x{pic['pic_id']:02X}"
         pump = pic.get("bomba") or {}
         if not isinstance(pump, dict):
             raise ValueError("Invalid cloud pump state")
         data["pump"] = {
-            dest: pump[source] for source, dest in (
-                ("estado", "estado"), ("pausa_externa", "pausa_externa"),
-                ("marcha_min", "marcha"), ("off_duracion_ms", "t0_offduracion"),
-                ("on_delay_ms", "t1_ondelay"), ("off_delay_ms", "t2_desactivando"),
+            dest: pump[source]
+            for source, dest in (
+                ("estado", "estado"),
+                ("pausa_externa", "pausa_externa"),
+                ("marcha_min", "marcha"),
+                ("off_duracion_ms", "t0_offduracion"),
+                ("on_delay_ms", "t1_ondelay"),
+                ("off_delay_ms", "t2_desactivando"),
                 ("pozo_seco_start_s", "t3_pozoseco"),
                 ("pozo_seco_retry_s", "t4_pozoseco_auto_recover"),
-            ) if source in pump
+            )
+            if source in pump
         }
         for entry in pic.get("entradas") or []:
             if entry is None:
@@ -382,14 +467,19 @@ class HidromoticCloudClient(HidromoticClient):
             raw = bool(entry.get("estado", 0))
             input_id = entry["i"]
             data["inputs"][input_id] = {
-                "id": input_id, "tipo": tipo,
+                "id": input_id,
+                "tipo": tipo,
                 "tipo_name": INPUT_TYPE_MAP.get(tipo, f"Tipo {tipo}"),
-                "invert": invert, "actual": entry.get("actual", 0),
-                "raw_estado": raw, "estado": raw ^ invert,
+                "invert": invert,
+                "actual": entry.get("actual", 0),
+                "raw_estado": raw,
+                "estado": raw ^ invert,
             }
         categories = {
-            0x10: ("mangueras", "Manguera"), 0x20: ("tanks", "Tanque"),
-            0x40: ("zones", "Zona"), 0x50: ("pools", "Piscina"),
+            0x10: ("mangueras", "Manguera"),
+            0x20: ("tanks", "Tanque"),
+            0x40: ("zones", "Zona"),
+            0x50: ("pools", "Piscina"),
             0x60: ("ciclon", "Ciclon"),
         }
         for slot, output in enumerate(pic.get("salidas") or []):
@@ -404,13 +494,16 @@ class HidromoticCloudClient(HidromoticClient):
             if output_id < 0:
                 raise ValueError("Invalid cloud output type")
             common = {
-                "id": output_id, "slot_id": slot,
+                "id": output_id,
+                "slot_id": slot,
                 "estado": output.get("estado", 0),
                 "duracion": output.get("duracion", 0),
                 "label": output.get("desc", ""),
             }
             raw_output = {
-                **common, "tipo": f"{tipo:02X}", "tipo_raw": tipo,
+                **common,
+                "tipo": f"{tipo:02X}",
+                "tipo_raw": tipo,
                 "bomba": output.get("bomba", 0),
             }
             data["outputs"][slot] = raw_output
@@ -424,24 +517,29 @@ class HidromoticCloudClient(HidromoticClient):
                 if not isinstance(tank, dict):
                     raise ValueError("Invalid cloud tank state")
                 entity.update(
-                    modo=tank.get("modo", 0), nivel=tank.get("nivel", 0),
+                    modo=tank.get("modo", 0),
+                    nivel=tank.get("nivel", 0),
                     tipo_flotante=tank.get("tipo", 0),
                 )
             elif category == "ciclon":
                 ciclon = output.get("ciclon") or {}
                 if not isinstance(ciclon, dict):
                     raise ValueError("Invalid cloud cyclone state")
-                entity.update({
-                    dest: ciclon[source] for source, dest in (
-                        ("modo_ante_tareas", "modo_ante_tareas"),
-                        ("modo_fin_de_tareas", "modo_fin_de_tareas"),
-                        ("modo_tiempo", "modo_tiempo"),
-                        ("d_ante_tareas_s", "d_ante_tareas"),
-                        ("d_fin_de_tareas_s", "d_fin_de_tareas"),
-                        ("bomba_marcha_duracion_min", "bomba_marcha_duracion"),
-                        ("proximo_ciclon", "proximo_ciclon"),
-                    ) if source in ciclon
-                })
+                entity.update(
+                    {
+                        dest: ciclon[source]
+                        for source, dest in (
+                            ("modo_ante_tareas", "modo_ante_tareas"),
+                            ("modo_fin_de_tareas", "modo_fin_de_tareas"),
+                            ("modo_tiempo", "modo_tiempo"),
+                            ("d_ante_tareas_s", "d_ante_tareas"),
+                            ("d_fin_de_tareas_s", "d_fin_de_tareas"),
+                            ("bomba_marcha_duracion_min", "bomba_marcha_duracion"),
+                            ("proximo_ciclon", "proximo_ciclon"),
+                        )
+                        if source in ciclon
+                    }
+                )
             data[category][output_id] = entity
         for schedule in pic.get("horarios") or []:
             if schedule is None:
@@ -450,7 +548,9 @@ class HidromoticCloudClient(HidromoticClient):
                 raise ValueError("Invalid cloud schedule")
             index = schedule["i"]
             data["riegos"][index] = {
-                "id": index, "slot_id": index, "estado": schedule.get("estado", 0),
+                "id": index,
+                "slot_id": index,
+                "estado": schedule.get("estado", 0),
                 "enabled": schedule.get("habilitado", 0),
                 "label": schedule.get("desc") or f"Riego {chr(65 + index)}",
                 "use_sensor_lluvia": schedule.get("accesorios", 0) & 1,
@@ -469,6 +569,42 @@ class HidromoticCloudClient(HidromoticClient):
             active_horario=irrigation.get("horario_activo", 0),
             lluvia_bloqueado=bool(irrigation.get("lluvia", 0)),
         )
+        if self._pending_auto_riego == bool(irrigation.get("modo", 0)):
+            self._pending_auto_riego = None
+        for (riego_id, zone_index), minutes in tuple(
+            self._pending_schedule_minutes.items()
+        ):
+            schedule = next(
+                (
+                    item
+                    for item in pic.get("horarios") or []
+                    if isinstance(item, dict) and item.get("i") == riego_id
+                ),
+                None,
+            )
+            if (
+                schedule is not None
+                and 0 <= zone_index < len(schedule.get("zonas_min") or [])
+                and schedule["zonas_min"][zone_index] == minutes
+            ):
+                self._pending_schedule_minutes.pop((riego_id, zone_index))
+        for slot, pending in tuple(self._pending_output_config.items()):
+            outputs = pic.get("salidas") or []
+            if not isinstance(slot, int) or slot >= len(outputs):
+                continue
+            output = outputs[slot]
+            if not isinstance(output, dict):
+                continue
+            confirmed = all(
+                (
+                    output.get("tanque", {}).get("modo", 0) != 0
+                    if field == "tanque_auto"
+                    else output.get(field) == value
+                )
+                for field, value in pending.items()
+            )
+            if confirmed:
+                self._pending_output_config.pop(slot)
         for source, dest in (("bateria", "bateria"), ("esp_resets", "esp_reset_count")):
             if source in pic:
                 data[dest] = pic[source]
@@ -479,8 +615,10 @@ class HidromoticCloudClient(HidromoticClient):
                 if not isinstance(task, dict):
                     raise ValueError("Invalid cloud task")
                 data["tareas"][index] = {
-                    "id": index, "tipo": f"{task.get('tipo', 0):02X}",
-                    "modo": task.get("modo", 0), "duracion": task.get("restante", 0),
+                    "id": index,
+                    "tipo": f"{task.get('tipo', 0):02X}",
+                    "modo": task.get("modo", 0),
+                    "duracion": task.get("restante", 0),
                 }
 
         self._data = data
@@ -490,7 +628,8 @@ class HidromoticCloudClient(HidromoticClient):
             isinstance(pic.get("salidas"), list)
             and state.get("online") is not False
             and not any(
-                state.get(key) for key in ("sin_respuesta", "pic_falla", "error_formato")
+                state.get(key)
+                for key in ("sin_respuesta", "pic_falla", "error_formato")
             )
         ):
             self.data_ready.set()
