@@ -42,8 +42,12 @@ def hidromotic_device_info(
 
 
 def output_is_available(output: Mapping[str, Any] | None) -> bool:
-    """Return whether a configured output is enabled by the CHI."""
-    return output is not None and output.get("estado") != STATE_DISABLED
+    """Return whether a configured output or schedule is enabled."""
+    return (
+        output is not None
+        and output.get("estado") != STATE_DISABLED
+        and output.get("enabled", True) != 0
+    )
 
 
 def update_output_entity_visibility(

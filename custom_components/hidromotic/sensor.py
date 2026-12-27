@@ -120,7 +120,10 @@ async def async_setup_entry(
                 )
 
         for riego_id, riego_data in riegos.items():
-            if riego_id in added_riegos:
+            unique_id = f"{entry.entry_id}_riego_{riego_id}_remaining"
+            available = output_is_available(riego_data)
+            update_output_entity_visibility(hass, "sensor", unique_id, available)
+            if not available or riego_id in added_riegos:
                 continue
             added_riegos.add(riego_id)
             new_entities.append(
